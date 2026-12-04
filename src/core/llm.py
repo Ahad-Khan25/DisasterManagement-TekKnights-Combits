@@ -1,6 +1,6 @@
 """Domain-agnostic LLM client with local-first MODEL_CHAIN, structured schema output, honest token accounting,
 hard call/time budgets, bonus-eligibility tracking, and zero-token local server health inspection."""
-import json, os, time, urllib.error, urllib.parse, urllib.request
+import json, os, socket, time, urllib.error, urllib.parse, urllib.request
 
 
 def load_dotenv(path=".env"):
@@ -23,14 +23,26 @@ def _is_local_url(url):
     return host in LOCAL_HOSTS or host.endswith(".local")
 
 
+def _tcp_reachable(url, timeout=0.25):
+    try:
+        p = urllib.parse.urlparse(url)
+        host = "127.0.0.1" if (p.hostname or "").lower() == "localhost" else (p.hostname or "127.0.0.1")
+        port = p.port or (443 if p.scheme == "https" else 80)
+        with socket.create_connection((host, port), timeout=timeout):
+            return True
+    except OSError:
+        return False
+
+
 def get_config():
     load_dotenv()
-    ollama_host = os.getenv("OLLAMA_HOST", "http://localhost:11434").rstrip("/")
+    ollama_host = os.getenv("OLLAMA_HOST", "http://127.0.0.1:11434").rstrip("/")
     cloud_base = (os.getenv("OPENAI_COMPAT_BASE_URL") or os.getenv("LLM_BASE_URL") or "https://api.groq.com/openai/v1").rstrip("/")
-    api_key = os.getenv("LLM_API_KEY") or os.getenv("GROQ_API_KEY") or os.getenv("OPENAI_API_KEY") or ""
+    api_key = os.getenv("OPENAI_COMPAT_API_KEY") or os.getenv("LLM_API_KEY") or os.getenv("GROQ_API_KEY") or os.getenv("OPENAI_API_KEY") or ""
     allow_cloud = os.getenv("ALLOW_CLOUD_FALLBACK", "1").strip() not in ("0", "false", "False", "no")
-    small_list = {m.strip().lower() for m in os.getenv("SMALL_MODEL_LIST", "").split(",") if m.strip()}
-    default_chain = "ollama:qwen2.5:3b,openai_compat:openai/gpt-oss-20b"
+    default_small = {"llama-3.1-8b-instant", "qwen2.5:3b", "qwen2.5:1.5b", "gemma2:2b", "llama3.2:3b"}
+    small_list = default_small | {m.strip().lower() for m in os.getenv("SMALL_MODEL_LIST", "").split(",") if m.strip()}
+    default_chain = "openai_compat:llama-3.1-8b-instant,openai_compat:openai/gpt-oss-20b,ollama:qwen2.5:3b"
     raw_chain = [c.strip() for c in os.getenv("MODEL_CHAIN", default_chain).split(",") if c.strip()]
 
     chain = []
@@ -42,6 +54,8 @@ def get_config():
         prov = prov.strip().lower()
         model = model.strip()
         if prov == "ollama":
+            if os.getenv("RENDER"):
+                continue  # Render cloud containers do not run local Ollama
             base_url = ollama_host
             is_local = _is_local_url(base_url)
         else:
@@ -51,16 +65,22 @@ def get_config():
             continue
         if not is_local and not api_key:
             continue
-        tier = f"T{min(idx + 1, 4)}"
         eligible = is_local or (model.lower() in small_list)
         chain.append({
-            "tier": tier,
+            "tier": f"T{min(len(chain) + 1, 4)}",
             "provider": prov,
             "model": model,
             "base_url": base_url,
             "locality": "local" if is_local else "cloud",
             "bonus_eligible": eligible,
         })
+
+    # Unless FORCE_LOCAL_FIRST=1 or offline mode, prioritize fast sub-second cloud small models ahead of slow CPU Ollama
+    if allow_cloud and api_key and os.getenv("FORCE_LOCAL_FIRST", "0") != "1":
+        chain.sort(key=lambda t: (0 if t["locality"] == "cloud" else 1))
+        for i, t in enumerate(chain):
+            t["tier"] = f"T{min(i + 1, 4)}"
+
     return {
         "ollama_host": ollama_host,
         "cloud_base": cloud_base,
@@ -72,8 +92,8 @@ def get_config():
         "num_predict": int(os.getenv("LOCAL_NUM_PREDICT", "1200")),
         "num_thread": int(os.getenv("LOCAL_NUM_THREAD", str(os.cpu_count() or 8))),
         "keep_alive": os.getenv("LOCAL_KEEP_ALIVE", "30m"),
-        "timeout_local": float(os.getenv("PER_CALL_TIMEOUT_LOCAL", "55")),
-        "timeout_cloud": float(os.getenv("PER_CALL_TIMEOUT_CLOUD", "28")),
+        "timeout_local": float(os.getenv("PER_CALL_TIMEOUT_LOCAL", "12")),
+        "timeout_cloud": float(os.getenv("PER_CALL_TIMEOUT_CLOUD", "9")),
         "effort": os.getenv("LLM_REASONING_EFFORT", "low"),
         "inject_delay_s": float(os.getenv("LLM_TEST_INJECT_DELAY_S", "0")),
         "chain": chain,
@@ -140,6 +160,8 @@ def call_tier(tier_spec, system_prompt, user_prompt, json_schema=None, timeout_o
     model_cfg = tier_spec["model"]
 
     if prov == "ollama":
+        if not _tcp_reachable(base, timeout=0.25):
+            raise RuntimeError(f"Local Ollama unreachable at {base}")
         body = {
             "model": model_cfg,
             "stream": False,
