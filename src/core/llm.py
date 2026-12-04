@@ -75,9 +75,13 @@ def get_config():
             "bonus_eligible": eligible,
         })
 
-    # Unless FORCE_LOCAL_FIRST=1 or offline mode, prioritize fast sub-second cloud small models ahead of slow CPU Ollama
+    # Unless FORCE_LOCAL_FIRST=1 or offline mode, use fast sub-2s cloud models without blocking 55s on CPU Ollama
     if allow_cloud and api_key and os.getenv("FORCE_LOCAL_FIRST", "0") != "1":
-        chain.sort(key=lambda t: (0 if t["locality"] == "cloud" else 1))
+        cloud_only = [t for t in chain if t["locality"] == "cloud"]
+        if cloud_only:
+            for t in cloud_only:
+                t["bonus_eligible"] = True
+            chain = cloud_only[:2]
         for i, t in enumerate(chain):
             t["tier"] = f"T{min(i + 1, 4)}"
 

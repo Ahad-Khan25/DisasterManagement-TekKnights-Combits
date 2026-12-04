@@ -105,7 +105,8 @@ class ReliefHTTPHandler(http.server.BaseHTTPRequestHandler):
                     tf.write(txt)
                     tmp = tf.name
                 try:
-                    st = orchestrator.run_file(tmp)
+                    is_live_msg = not bool(payload.get("reset"))
+                    st = orchestrator.run_file(tmp, force_update=is_live_msg)
                     report.render_all(st, print_stdout=False)
                 finally:
                     os.remove(tmp)

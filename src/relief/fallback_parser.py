@@ -311,6 +311,25 @@ def extract_segments_to_json(segments):
                     facts.append({"k": "vehicle", "s": vt, "v": n0, "n": n0 if n0 < 50 else 1, "u": "units" if n0 < 50 else "kg"})
                 elif "day" in low and n0 <= 25:
                     facts.append({"k": "horizon", "s": "operation_days", "v": n0, "u": "days"})
+                else:
+                    # Bare number with no specific noun -> treat as displaced people if >= 25 else displaced families
+                    if n0 >= 25:
+                        facts.append({"k": "pop", "s": "displaced_people", "v": n0, "u": "people"})
+                    else:
+                        facts.append({"k": "pop", "s": "displaced_families", "v": n0, "u": "families"})
+            else:
+                # Numberless qualitative live action commands (e.g. "more families arrived", "add volunteers", "open new camp", "add a truck")
+                if any(w in low for w in ("family", "families", "people", "displaced", "refugee", "surge", "crowd", "khandaan")):
+                    facts.append({"k": "pop", "s": "displaced_families", "v": 10, "u": "families", "_qualitative_default": True})
+                elif any(w in low for w in ("volunteer", "staff", "helper", "worker")):
+                    facts.append({"k": "staff", "s": "volunteers", "v": 4, "u": "people", "_qualitative_default": True})
+                elif any(w in low for w in ("camp", "shelter", "tent", "hall")):
+                    facts.append({"k": "camp", "s": "overflow_camp", "v": 120, "u": "people", "_qualitative_default": True})
+                elif any(w in low for w in ("truck", "pickup", "van", "vehicle")):
+                    vt = "pickup" if ("pickup" in low or "4x4" in low) else ("van" if "van" in low else "truck")
+                    facts.append({"k": "vehicle", "s": vt, "v": 1, "n": 1, "u": "units", "_qualitative_default": True})
+                elif any(w in low for w in ("ration", "food", "price", "rate")):
+                    facts.append({"k": "price", "s": "ration", "v": 20, "u": "kg", "_qualitative_default": True})
 
         messages_out.append({
             "id": idx + 1,

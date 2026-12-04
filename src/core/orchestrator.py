@@ -265,13 +265,18 @@ def apply_single_update_message(st, ext_msg, run_decisions, run_assumptions):
     }
 
 
-def run_file(path, cfg=None):
+def run_file(path, cfg=None, force_update=False):
     """Single-command entry point pipeline: read file -> classify new_pack vs update -> Reader -> Resolver -> Planner -> Validator -> save state."""
     t0 = time.time()
     raw_text = extract_io.extract_file_text(path)
     all_segments = extract_io.segment_messages(raw_text)
     st = state.load_state()
-    mode, unseen_segments = state.classify_invocation(st, all_segments)
+    if force_update and st.get("plan"):
+        # Live UI message submission: NEVER skip via hash deduplication so repeated/similar live inputs always execute!
+        mode = "update"
+        unseen_segments = all_segments
+    else:
+        mode, unseen_segments = state.classify_invocation(st, all_segments)
 
     if mode == "new_pack":
         st = state.archive_and_reset()
