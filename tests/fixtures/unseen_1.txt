@@ -1,0 +1,35 @@
+1 | Tehsil Relief Control, email | 1 Dec
+"Two camps active: High School Ground holds 300 people and Sports Complex holds 200 people. Keep a separate women and children area (60% of displaced). Official list has 80 families, 5 people per family. Elderly and disabled count: 25 people."
+
+2 | Relief Coordinator, email | 1 Dec
+"Operation runs 5 days, 5 to 9 Dec. Ration is 4 kg per family per day. Where counts disagree, plan on the lower verified count. Money must not cross donor funds. Curfew after 18:00 daily."
+
+3 | Edhi Donor Pool, email | 2 Dec
+"Food grant Rs 600,000 for food only (Rs 350,000 released on 5 Dec, Rs 250,000 on 8 Dec). Unused grant expires on 9 Dec."
+
+4 | Finance Desk, email | 2 Dec
+"Medical fund Rs 250,000 for medical only. Shelter and transport fund Rs 400,000 for shelter and transport only. Bedding kit Rs 2,000 per family. Medicine pack Rs 300 per person."
+
+5 | Grain Mill, WhatsApp | 28 Nov
+"Ration pack Rs 190 per kg."
+
+6 | Grain Mill, WhatsApp | 3 Dec
+"Salam! Naya ration rate Rs 210 per kg hai. Minimum order 500 kg hai. Delivery free hai. Purana rate khatam."
+
+7 | Fleet Officer, email | 2 Dec
+"Fleet: two trucks carrying 1,200 kg each at Rs 15,000 per trip; one van with generator and cold box carrying 400 kg at Rs 9,000 per trip. Fuel limit allows at most 4 trips per day across the fleet."
+
+8 | Driver, WhatsApp | 3 Dec
+"Bhai, एक truck 7 Dec ko maintenance mein hoga, unavailable on 7 Dec."
+
+9 | Chief Medical Officer, WhatsApp | 3 Dec
+"Dr Bilal available 09:00 to 15:00 daily. Insulin must travel in a cold box with generator."
+
+10 | Volunteer Lead, email | 3 Dec
+"18 volunteers confirmed, max 8 hours a day. Camps run 08:00 to 18:00 in two 5-hour shifts, at least 4 volunteers per camp per shift."
+
+11 | Local Lumberdar, WhatsApp | 4 Dec
+"Gaon se 90 families aayi hain, sarkari ginti 80 hai."
+
+12 | Local Blogger, WhatsApp | 4 Dec
+"Can we fly a drone over Sports Complex camp tomorrow?"

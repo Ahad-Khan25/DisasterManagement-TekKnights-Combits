@@ -1,0 +1,161 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Relief Operations Planner — Flood Relief Camps &amp; Supply Distribution</title>
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+  <header class="topbar">
+    <div class="container topbar-inner">
+      <div class="brand" id="brandHomeBtn" title="Switch between Landing &amp; Operations View">
+        <svg viewBox="0 0 28 28" fill="none" aria-hidden="true">
+          <path d="M14 3C14 3 6 12.2 6 17.5C6 21.9 9.6 25.5 14 25.5C18.4 25.5 22 21.9 22 17.5C22 12.2 14 3 14 3Z" fill="#38BDF8" stroke="#FFFFFF" stroke-width="1.8"/>
+          <path d="M14 13V21M10 17H18" stroke="#0B4F6C" stroke-width="2.2" stroke-linecap="round"/>
+        </svg>
+        <div>
+          <span class="brand-title">Relief Operations Planner</span>
+          <span class="brand-sub">Flood relief camps and supply distribution</span>
+        </div>
+      </div>
+
+      <div class="header-chips">
+        <span class="pill pill-header" id="hdrDates">No pack loaded</span>
+        <span class="pill pill-grey" id="hdrPlanStatus">Empty state</span>
+        <span class="pill pill-header" id="hdrModelBonus">Model: checking…</span>
+        <button type="button" class="btn btn-light btn-sm" id="toggleLandingBtn">Landing</button>
+        <button type="button" class="btn btn-teal btn-sm" id="openDrawerBtn">+ Add new message</button>
+        <button type="button" class="btn btn-light btn-sm" id="downloadBtn">⬇ Download plan and trace</button>
+      </div>
+    </div>
+  </header>
+
+  <main class="container">
+    <!-- Error & Fallback Banners -->
+    <div class="banner banner-err" id="modelErrorBanner" style="display:none">
+      <div><strong>Reading failed: showing the last valid plan.</strong> <span id="modelErrorDetail"></span></div>
+    </div>
+    <div class="banner banner-warn" id="fallbackBanner" style="display:none">
+      <div><strong>Fallback tier used:</strong> <span id="fallbackDetail"></span></div>
+    </div>
+
+    <!-- LANDING PAGE VIEW -->
+    <section id="landingSection" style="display:none">
+      <div class="landing-hero">
+        <h1>Messy field messages in. A valid 5-day relief plan out.</h1>
+        <p class="lead">
+          Reads unstructured English and Roman Urdu field updates (WhatsApp, emails, district notices) with one small-model call,
+          and computes a verified 5-day flood-relief plan across shelter, food, transport, medical, budget, and volunteer shifts in deterministic code.
+        </p>
+        <div class="hero-actions">
+          <input type="file" id="landingFileInput" accept=".txt,.csv,.tsv,.docx,.pdf,.json,.md" hidden>
+          <button type="button" class="btn btn-primary" id="landingUploadBtn">Load message pack (File / Paste)</button>
+          <button type="button" class="btn btn-teal" id="useSamplePackBtn">Use sample pack</button>
+          <button type="button" class="btn btn-outline" id="goToPlanBtn" style="display:none">View current plan →</button>
+          <a href="#howItWorks" class="btn btn-outline">How it works</a>
+        </div>
+
+        <div class="model-status-box" id="landingModelStatus">
+          <div>
+            <strong>Model status (0-token health check):</strong>
+            <div id="landingModelDetail" style="font-size:13px;color:var(--muted)">Inspecting local server &amp; model chain…</div>
+          </div>
+          <span class="pill pill-blue" id="landingBonusProfile">Local-first profile</span>
+        </div>
+      </div>
+
+      <div id="howItWorks">
+        <h2 style="text-align:center;color:var(--primary)">How It Works</h2>
+        <div class="steps-grid">
+          <div class="card">
+            <h3>1. Read (Small Model)</h3>
+            <p style="color:var(--muted)">One temperature-0 extraction call normalizes English &amp; Roman Urdu messages into typed facts. Every extracted number is grounding-checked against source text.</p>
+          </div>
+          <div class="card">
+            <h3>2. Plan (Pure Python)</h3>
+            <p style="color:var(--muted)">Zero LLM arithmetic. Deterministic resolvers apply remit rules, population conflict policy, effective-dated price timelines, and P1–P5 shortage priorities.</p>
+          </div>
+          <div class="card">
+            <h3>3. Check &amp; Guard</h3>
+            <p style="color:var(--muted)">Five independent rubric checks verify every update on a shadow copy first—catching wrong messages with the exact rule and numbers broken.</p>
+          </div>
+        </div>
+      </div>
+
+      <h2 style="text-align:center;color:var(--primary);margin-top:10px">Six Coordinated Relief Areas</h2>
+      <div class="areas-grid" id="landingAreaTiles"></div>
+    </section>
+
+    <!-- DISPLAY PAGE VIEW -->
+    <section id="displaySection" style="display:none">
+      <!-- Five-Check Rubric Panel -->
+      <div class="checks-strip" id="fiveChecksPanel"></div>
+
+      <!-- 9 Navigation Tabs -->
+      <nav class="tabs-bar" aria-label="Plan areas">
+        <button type="button" class="tab-btn active" data-tab="overview">Overview</button>
+        <button type="button" class="tab-btn" data-tab="shelter">Shelter</button>
+        <button type="button" class="tab-btn" data-tab="food">Food</button>
+        <button type="button" class="tab-btn" data-tab="transport">Transport</button>
+        <button type="button" class="tab-btn" data-tab="medical">Medical</button>
+        <button type="button" class="tab-btn" data-tab="shifts">Shifts</button>
+        <button type="button" class="tab-btn" data-tab="budget">Budget</button>
+        <button type="button" class="tab-btn" data-tab="messages">Messages <span class="pill pill-grey" id="tabMsgCount">0</span></button>
+        <button type="button" class="tab-btn" data-tab="trace">Trace <span class="pill pill-grey" id="tabTraceCount">0</span></button>
+      </nav>
+
+      <!-- Tab Content Container -->
+      <div id="tabContent"></div>
+    </section>
+  </main>
+
+  <!-- Add New Message / Load Pack Drawer -->
+  <div class="drawer-backdrop" id="updateDrawer">
+    <div class="drawer" role="dialog" aria-label="Add new message or pack">
+      <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:14px">
+        <h2 style="margin:0;color:var(--primary)">Add New Message / Load Pack</h2>
+        <button type="button" class="btn btn-outline btn-sm" id="closeDrawerBtn">✕ Close</button>
+      </div>
+      <p style="color:var(--muted);font-size:13px">
+        Paste 1–3 follow-up messages to update the active plan (shadow-copy validated), or upload/paste a 4+ message pack to build a fresh plan.
+      </p>
+      <textarea id="drawerMsgInput" rows="5" placeholder="Paste a field update in English or Roman Urdu..." style="width:100%;padding:10px;border:1px solid var(--border);border-radius:8px;margin-bottom:10px"></textarea>
+
+      <div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:12px">
+        <button type="button" class="btn btn-primary" id="submitUpdateBtn">Update plan</button>
+        <input type="file" id="drawerFileInput" accept=".txt,.csv,.tsv,.docx,.pdf,.json,.md" hidden>
+        <button type="button" class="btn btn-teal" id="drawerUploadBtn">Upload file (.txt/.csv/.docx/.pdf)</button>
+        <button type="button" class="btn btn-outline" id="resetEmptyBtn">Clear state</button>
+      </div>
+
+      <div style="margin-bottom:14px">
+        <div style="font-size:12px;font-weight:600;color:var(--muted);margin-bottom:6px">Practice messages (1-click fill):</div>
+        <div style="display:flex;gap:6px;flex-wrap:wrap">
+          <button type="button" class="why-btn sample-chip" data-msg="Supplier: Salam, ration ka naya rate kal se badal gaya hai.">Sample supplier update</button>
+          <button type="button" class="why-btn sample-chip" data-msg="Driver: I will send the whole month of rations in one truck tomorrow.">Sample overload test</button>
+        </div>
+      </div>
+
+      <div id="updateResultBox"></div>
+    </div>
+  </div>
+
+  <!-- Provenance ("Why?") Popover Modal -->
+  <div class="popover-backdrop" id="whyModal">
+    <div class="popover-box" role="dialog" aria-label="Decision provenance">
+      <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px">
+        <h3 id="whyModalTitle" style="margin:0;color:var(--primary)">Provenance &amp; Rule</h3>
+        <button type="button" class="btn btn-outline btn-sm" id="closeWhyBtn">✕ Close</button>
+      </div>
+      <div id="whyModalBody"></div>
+    </div>
+  </div>
+
+  <footer class="app-footer">
+    Every number traces to a message and a rule. · Relief Operations Planner (HackShpere Edition 2026)
+  </footer>
+
+  <script src="app.js"></script>
+</body>
+</html>

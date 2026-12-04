@@ -1,0 +1,9 @@
+#1 | District Disaster Cell | 3 Sep | Two camps open: Boys High School holds 220 people, Civic Center holds 180 people. Women and children are 75% and need a separate section. Count: 90 families, 5 people per family.
+#2 | Program Director | 3 Sep | Operation runs 5 days, 8 to 12 Sep. Ration 3 kg per family per day. Plan on the higher count if counts differ. Never mix donor pools.
+#3 | Donor Foundation | 4 Sep | Food pool Rs 550,000 for food only (Rs 300,000 on 8 Sep and Rs 250,000 on 11 Sep).
+#4 | Finance | 4 Sep | Medical pool Rs 260,000 medical only. Shelter and transport pool Rs 380,000 shelter and transport only. Bedding kit Rs 2,000 per family. Medicine pack Rs 350 per person.
+#5 | Ration Dealer | 5 Sep | Ration Rs 250 per kg, delivery free.
+#6 | Fleet Coordinator | 4 Sep | Fleet: two trucks 1,000 kg each at Rs 14,000 per trip; one van with generator and cold box 300 kg at Rs 9,000 per trip.
+#7 | Medical Lead | 5 Sep | Dr Usman available until 5 pm daily. Cold-chain medicines need cold box and generator.
+#8 | Volunteer Coordinator | 5 Sep | 16 volunteers confirmed, max 8 hours a day. Camps run 8 am to 8 pm in two 6-hour shifts, at least 4 volunteers per camp per shift.
+#9 | District Disaster Cell | 6 Sep | Civic Center roof damaged in rain: Civic Center capacity reduced to 120 people from 8 Sep.

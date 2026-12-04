@@ -15,4 +15,4 @@ EXPOSE 8000
 HEALTHCHECK --interval=15s --timeout=5s --start-period=10s --retries=3 \
   CMD python -c "import os, urllib.request; urllib.request.urlopen(f'http://127.0.0.1:{os.getenv(\"PORT\", \"8000\")}/api/health')" || exit 1
 
-CMD ["sh", "-c", "python report.py"]
+CMD ["sh", "-c", "python server.py"]
