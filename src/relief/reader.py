@@ -50,7 +50,7 @@ def _coerce_json_str(raw_text):
     return s
 
 
-def validate_and_normalize(raw_text, segments, anchor_date=""):
+def validate_and_normalize(raw_text, segments, anchor_date="", is_update=False):
     """Validate model JSON against schema, normalize dates/keys, and run code-level numeric grounding."""
     s = _coerce_json_str(raw_text)
     data = json.loads(s)
@@ -174,9 +174,30 @@ def validate_and_normalize(raw_text, segments, anchor_date=""):
                 "effective_from": eff_date,
                 "relative_date_text": rd_raw,
                 "delta_op": delta_op,
+                "is_live_update": is_update,
                 "verified": ok_ground,
                 "unverified_numbers": bad_nums,
             })
+
+        # On live single-message updates, drop extra LLM-derived unverified side-facts if valid facts exist,
+        # and rescue with the grounded deterministic parser if the LLM missed casual phrasing.
+        if is_update:
+            verified_only = [nf for nf in norm_facts if nf["verified"]]
+            if verified_only and len(verified_only) < len(norm_facts):
+                unverified_count -= (len(norm_facts) - len(verified_only))
+                norm_facts = verified_only
+            elif not verified_only:
+                try:
+                    fb_j = fallback_parser.extract_segments_to_json([{"raw_text": src_seg, "hash": seg_hash}])
+                    fb_msgs, _, _ = validate_and_normalize(fb_j, [{"raw_text": src_seg, "hash": seg_hash}], anchor_date=anchor_date, is_update=False)
+                    if fb_msgs and fb_msgs[0]["facts"]:
+                        for r_f in fb_msgs[0]["facts"]:
+                            r_f["is_live_update"] = True
+                        unverified_count -= sum(1 for nf in norm_facts if not nf["verified"])
+                        norm_facts = fb_msgs[0]["facts"]
+                        rel = fb_msgs[0]["relevance"]
+                except Exception:
+                    pass
 
         out_msgs.append({
             "local_id": int(m.get("id") or (idx + 1)),
@@ -294,7 +315,7 @@ def read_messages(segments, existing_facts, trace_list, run_id, is_update=False,
                 break
 
             try:
-                msgs_out, unv_rate, assumes = validate_and_normalize(resp["text"], segments, anchor_date=anchor_date)
+                msgs_out, unv_rate, assumes = validate_and_normalize(resp["text"], segments, anchor_date=anchor_date, is_update=is_update)
                 if unv_rate > 0.35:
                     raise ValueError(f"Grounding check failed on {unv_rate:.0%} of extracted facts (exceeds 35% threshold)")
                 trace.record_call(trace_list, run_id, "reading", cur_type, resp, full_input_logged, error=None)
@@ -312,7 +333,7 @@ def read_messages(segments, existing_facts, trace_list, run_id, is_update=False,
     if not any_transport_success and cfg.get("inject_delay_s", 0) == 0:
         try:
             fb_json = fallback_parser.extract_segments_to_json(segments)
-            msgs_out, unv_rate, assumes = validate_and_normalize(fb_json, segments, anchor_date=anchor_date)
+            msgs_out, unv_rate, assumes = validate_and_normalize(fb_json, segments, anchor_date=anchor_date, is_update=is_update)
             trace.record_call(
                 trace_list, run_id, "reading", "offline_fallback",
                 {"tier": "T0", "provider": "builtin_grounded_parser", "locality": "local",

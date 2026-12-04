@@ -37,6 +37,16 @@ class ReliefHTTPHandler(http.server.BaseHTTPRequestHandler):
         if p == "/api/state":
             st = state.load_state()
             return self._send(200, json.dumps(report.build_ui_payload(st, include_health=True)), "application/json")
+        if p == "/api/download-pdf":
+            st = state.load_state()
+            report.render_all(st, print_stdout=False)
+            if os.path.exists("out/final_plan.pdf"):
+                return self._send(
+                    200,
+                    open("out/final_plan.pdf", "rb").read(),
+                    "application/pdf",
+                    {"Content-Disposition": 'attachment; filename="final_relief_plan.pdf"'},
+                )
         if p == "/api/download":
             st = state.load_state()
             report.render_all(st, print_stdout=False)

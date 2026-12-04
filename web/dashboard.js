@@ -1432,6 +1432,31 @@
         }
       }
 
+      if (!mutated) {
+        const anyNumM = lower.match(/\b(\d[\d,]*)\b/);
+        if (anyNumM) {
+          const nv = Number(anyNumM[1].replace(/,/g, ""));
+          if (/people|person|displaced|victim|refugee/.test(lower)) {
+            const df = Math.max(1, Math.ceil(nv / Math.max(1, copy.personsPerFamily)));
+            const cur = Math.max(...copy.familiesReported.map((f) => f.count));
+            copy.familiesReported = [{ source: `${msgId} (Live)`, count: isAdd ? cur + df : df }];
+            mutated = true;
+            ["shelter", "food", "medical", "transport", "shifts", "budget"].forEach((a) => areaSet.add(a));
+            summaryNotes.push(`Updated displaced population (${nv} people)`);
+          } else if (/ration|food|grain|flour/.test(lower) && nv >= 20) {
+            copy.rationPriceTimeline.push({ effectiveDate: "Day 1", ratePerKg: nv, msgId, stale: false, note: "Live rate update" });
+            mutated = true;
+            ["food", "budget"].forEach((a) => areaSet.add(a));
+            summaryNotes.push(`Updated ration rate to Rs ${nv}/kg`);
+          } else if (/camp|shelter|capacity|hall|school|tent/.test(lower)) {
+            copy.camps[0].capacityPeople = isAdd ? copy.camps[0].capacityPeople + nv : nv;
+            mutated = true;
+            ["shelter", "food", "transport", "shifts"].forEach((a) => areaSet.add(a));
+            summaryNotes.push(`Updated camp capacity to ${copy.camps[0].capacityPeople}`);
+          }
+        }
+      }
+
       if (mutated) {
         const afterPlan = computeReliefPlan(copy);
         if (afterPlan.allPass) {
@@ -1552,9 +1577,9 @@
     }, 320);
   }
 
-  // ---------- DOWNLOAD PLAN & TRACE ----------
+  // ---------- DOWNLOAD FINAL PLAN AS PDF ----------
   function downloadFile(filename, content, mime) {
-    const blob = new Blob([content], { type: mime });
+    const blob = content instanceof Blob ? content : new Blob([content], { type: mime });
     const url = URL.createObjectURL(blob);
     const a = document.createElement("a");
     a.href = url;
@@ -1565,41 +1590,153 @@
     URL.revokeObjectURL(url);
   }
 
+  function pdfEsc(str) {
+    const clean = String(str || "")
+      .replace(/[—–]/g, "-")
+      .replace(/→/g, "->")
+      .replace(/·/g, "|")
+      .replace(/✓/g, "[PASS]")
+      .replace(/[^\x20-\x7E]/g, " ");
+    return clean.replace(/\\/g, "\\\\").replace(/\(/g, "\\(").replace(/\)/g, "\\)");
+  }
+
+  function buildClientPdfBlob(lines, title = "Flood Relief Operations Plan & Audit Trace") {
+    const wrapped = [];
+    for (const raw of lines) {
+      const s = String(raw || "");
+      if (s.length <= 94) {
+        wrapped.push(s);
+      } else {
+        for (let i = 0; i < s.length; i += 94) wrapped.push(s.slice(i, i + 94));
+      }
+    }
+    const perPage = 50;
+    const pages = [];
+    for (let i = 0; i < Math.max(1, wrapped.length); i += perPage) {
+      pages.push(wrapped.slice(i, i + perPage));
+    }
+
+    const objs = [];
+    const addObj = (b) => { objs.push(b); return objs.length; };
+    const f1 = addObj("<< /Type /Font /Subtype /Type1 /BaseFont /Courier >>");
+    const f2 = addObj("<< /Type /Font /Subtype /Type1 /BaseFont /Courier-Bold >>");
+    const f3 = addObj("<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica-Bold >>");
+
+    const contentIds = pages.map((pLines, idx) => {
+      const cmds = [
+        "0.016 0.447 0.302 rg",
+        "36 736 540 32 re f",
+        "1 1 1 rg",
+        `BT /F3 12 Tf 46 748 Td (${pdfEsc(title)}) Tj ET`,
+        `BT /F1 8.5 Tf 470 748 Td (Page ${idx + 1} of ${pages.length}) Tj ET`,
+        "0.1 0.14 0.16 rg",
+      ];
+      let y = 716;
+      for (const ln of pLines) {
+        const bold = ln.startsWith("===") || ln.startsWith("[");
+        cmds.push(`BT ${bold ? "/F2 8.5" : "/F1 8.0"} Tf 36 ${y} Td (${pdfEsc(ln)}) Tj ET`);
+        y -= 12.8;
+      }
+      const stream = cmds.join("\n");
+      return addObj(`<< /Length ${stream.length} >>\nstream\n${stream}\nendstream`);
+    });
+
+    const pagesTreeId = objs.length + pages.length + 1;
+    const pageIds = contentIds.map((cid) =>
+      addObj(`<< /Type /Page /Parent ${pagesTreeId} 0 R /MediaBox [0 0 612 792] /Resources << /Font << /F1 ${f1} 0 R /F2 ${f2} 0 R /F3 ${f3} 0 R >> >> /Contents ${cid} 0 R >>`)
+    );
+    addObj(`<< /Type /Pages /Kids [${pageIds.map((id) => `${id} 0 R`).join(" ")}] /Count ${pageIds.length} >>`);
+    const catId = addObj(`<< /Type /Catalog /Pages ${pagesTreeId} 0 R >>`);
+
+    let pdf = "%PDF-1.4\n";
+    const offsets = [0];
+    objs.forEach((o, idx) => {
+      offsets.push(pdf.length);
+      pdf += `${idx + 1} 0 obj\n${o}\nendobj\n`;
+    });
+    const xrefPos = pdf.length;
+    pdf += `xref\n0 ${objs.length + 1}\n0000000000 65535 f \n`;
+    offsets.slice(1).forEach((off) => {
+      pdf += `${String(off).padStart(10, "0")} 00000 n \n`;
+    });
+    pdf += `trailer\n<< /Size ${objs.length + 1} /Root ${catId} 0 R >>\nstartxref\n${xrefPos}\n%%EOF\n`;
+    return new Blob([pdf], { type: "application/pdf" });
+  }
+
   async function exportPlanAndTrace() {
     if (!appState) return;
     if (window.location.protocol.startsWith("http") && appState._fromBackend) {
       try {
-        const r = await fetch("/api/download");
+        const r = await fetch("/api/download-pdf");
         if (r.ok) {
-          const traceTxt = await r.text();
-          downloadFile("full_trace.txt", traceTxt, "text/plain");
-          downloadFile("final_plan.json", JSON.stringify(appState._rawPayload, null, 2), "application/json");
+          const pdfBlob = await r.blob();
+          downloadFile("final_relief_plan.pdf", pdfBlob, "application/pdf");
           return;
         }
       } catch {
-        // fallback below
+        // fallback to client PDF generator below
       }
     }
 
     const plan = computeReliefPlan(appState);
-    const jsonPayload = appState._fromBackend ? appState._rawPayload : { state: appState, plan };
-    downloadFile("final_plan.json", JSON.stringify(jsonPayload, null, 2), "application/json");
-
-    const traceLines = [
-      "=== SECTION 1: MODEL CALLS ===",
-      ...appState.modelCalls.map((c) => `#${c.num} | model=${c.model} | area=${c.area} | in=${c.inputTokens} out=${c.outputTokens} total=${c.totalTokens}`),
+    const pdfLines = [
+      `=== RELIEF OPERATIONS PLAN (${appState.dates[0]} to ${appState.dates[appState.dates.length - 1]}) ===`,
+      `[1. SHELTER] Families planned: ${plan.familiesPlanned} (${plan.people} people, Women & Children: ${plan.womenChildrenTotal})`,
+      ...plan.shelterCamps.map((c) => `   - ${c.name}: ${c.families} families (${c.people}/${c.capacity} people, W&C ${c.womenChildrenSection}, Gen ${c.generalSection}) | ${c.access}`),
+      "",
+      `[2. FOOD] Daily: ${plan.dailyRationKg} kg/day | Total: ${plan.totalRationKg} kg | Total Food Cost: Rs ${plan.totalFoodCost.toLocaleString()}`,
+      ...plan.foodSchedule.map((f) => `   - ${f.date}: Rs ${f.rate}/kg | Day Rs ${f.dayCost.toLocaleString()} | Cum Rs ${f.cumSpend.toLocaleString()} (Released Rs ${f.released.toLocaleString()})`),
+      "",
+      `[3. TRANSPORT] Heavy trucks needed: ${plan.trucksNeeded} | Dispatches: ${plan.totalTripsCount} | Cost: Rs ${plan.totalTransportCost.toLocaleString()}`,
+      ...plan.dispatchTrips.map((t) => `   - [${t.day}] ${t.vehicle}: ${t.loadPerTrip}/${t.capacity} kg -> ${t.route} (${t.cargo}) = Rs ${t.cost.toLocaleString()}`),
+      "",
+      `[4. MEDICAL] Medicine packs: ${plan.medPacksQty} (Rs ${plan.medPacksCost.toLocaleString()}) | Doctor: ${appState.doctor.name} (${appState.doctor.window})`,
+      ...plan.openIssues.map((oi) => `   - [OPEN ISSUE] ${oi.area}: ${oi.title} - ${oi.detail}`),
+      "",
+      `[5. SHIFTS] Volunteers: ${appState.volunteers.count} | Daily slots: ${plan.volDailyCapacity}/${plan.slotsPerDay}`,
+      "",
+      `[6. BUDGET] Restricted Pools (${plan.poolLedgers.length}):`,
+      ...plan.poolLedgers.map((p) => `   - ${p.name} [${p.allowed.join(",")}]: Committed Rs ${p.amount.toLocaleString()} | Spent Rs ${p.spent.toLocaleString()} | Remaining Rs ${p.remaining.toLocaleString()}`),
+      "",
+      "=== FIVE RUBRIC VALIDATION CHECKS ===",
+      ...plan.checks.map((c) => `   [${c.pass ? "PASS" : "FAIL"}] ${c.name}: ${c.detail}`),
+      "",
+      "=== SECTION 1: MODEL CALLS & TOKENS ===",
+      ...appState.modelCalls.map((c) => `   #${c.num} | model=${c.model} | area=${c.area} | in=${c.inputTokens} out=${c.outputTokens} total=${c.totalTokens}`),
       "",
       "=== SECTION 2: DECISION LOG (CODE, 0 MODEL CALLS) ===",
-      ...plan.decisions.map((d) => `${d.decision} = ${d.value} | sources=[${d.sources}] | rule=${d.rule}`),
+      ...plan.decisions.map((d) => `   * ${d.decision} = ${d.value} [${d.rule}] (${d.sources})`),
       "",
       "=== SECTION 3: MESSAGE STATUSES ===",
-      ...appState.messages.map((m) => `${m.id} [${m.status}] (${m.sender}): ${m.reason}`),
-      "",
-      "=== SECTION 4: PRIORITY RULES & ASSUMPTIONS ===",
-      ...PRIORITY_RULES,
-      ...appState.assumptions.map((a) => `${a.id}: ${a.text}`),
-    ].join("\n");
-    downloadFile("full_trace.txt", traceLines, "text/plain");
+      ...appState.messages.map((m) => `   ${m.id} [${m.status}] (${m.sender}): ${m.reason}`),
+    ];
+    const pdfBlob = buildClientPdfBlob(pdfLines);
+    downloadFile("final_relief_plan.pdf", pdfBlob, "application/pdf");
+  }
+
+  async function clearAllWorkspace() {
+    showLoading("Clearing workspace and resetting state...");
+    await apiPost("/api/reset", {});
+    hideLoading();
+    appState = null;
+    try {
+      localStorage.removeItem(STORAGE_KEY);
+      sessionStorage.removeItem(PENDING_PACK_KEY);
+      if (window.location.search) {
+        window.history.replaceState({}, "", window.location.pathname);
+      }
+    } catch {
+      // ignore
+    }
+    const newMsg = document.getElementById("newMsgInput");
+    if (newMsg) newMsg.value = "";
+    const updBox = document.getElementById("updateResultBox");
+    if (updBox) updBox.hidden = true;
+    const sb = document.getElementById("statusBanner");
+    if (sb) sb.hidden = true;
+    const eb = document.getElementById("errorBanner");
+    if (eb) eb.hidden = true;
+    renderWorkspace();
   }
 
   // ---------- PERSISTENCE & UI WIRING ----------
@@ -1804,6 +1941,7 @@
 
   document.getElementById("emptyLoadSampleBtn")?.addEventListener("click", loadSamplePack);
   document.getElementById("topSampleBtn")?.addEventListener("click", loadSamplePack);
+  document.getElementById("clearAllOverviewBtn")?.addEventListener("click", clearAllWorkspace);
   document.getElementById("simulateErrorBtn")?.addEventListener("click", () => {
     document.getElementById("errorBanner").hidden = false;
   });

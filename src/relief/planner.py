@@ -882,35 +882,76 @@ def plan_budget(W, shelter_out, food_out, medical_out, transport_out, decisions,
             "R-POOL-RESTRICT",
         )
 
-    # 3. Shelter bedding kits
-    bk = shelter_out["bedding_kits"]
+    # 3. Shelter bedding kits & 4. Transport dispatches (apply Priority P4: transport > bedding kits within pool cap)
     sh_pool = _find_pool_for_category(W["pools"], "shelter")
-    if bk["cost"] > 0:
-        charge(
-            sh_pool["name"] if sh_pool else "unassigned",
-            op_start_date,
-            "shelter",
-            f"Bedding kits ({bk['qty']} families x Rs {bk['unit_price']:g})",
-            bk["cost"],
-            bk["sources"],
-            "R-POOL-RESTRICT",
-        )
+    tr_pool_name = transport_out["pool_name"]
+    sh_pool_name = sh_pool["name"] if sh_pool else "unassigned"
 
-    # 4. Transport dispatches (grouped by dispatch date)
+    # Charge transport first (higher priority in P4 than bedding kits)
     trips_by_date = {}
     for tr in transport_out["dispatch_schedule"]:
         trips_by_date.setdefault(tr["date"], []).append(tr)
+
+    avail_tr = pools_ledger[tr_pool_name]["total_committed"] if tr_pool_name in pools_ledger else float("inf")
+    tr_spent_running = 0.0
     for dt, trs in sorted(trips_by_date.items()):
+        dt_cost = sum(t["cost"] for t in trs)
+        if tr_spent_running + dt_cost > avail_tr + 1e-6:
+            affordable_dt = max(0.0, avail_tr - tr_spent_running)
+            open_issues.append({
+                "area": "transport",
+                "severity": "HIGH",
+                "rule": "P4",
+                "title": f"Transport pool cap reached on {dt}",
+                "detail": f"Capped transport spend on {dt} to Rs {affordable_dt:,.0f} (vs Rs {dt_cost:,.0f} desired) to preserve restricted pool limit.",
+                "mitigation": "Request supplemental transport grant; cross-pool transfer forbidden.",
+                "escalate_to_coordinator": True,
+            })
+            dt_cost = affordable_dt
+            transport_out["total_cost"] = round(tr_spent_running + dt_cost, 2)
+        tr_spent_running += dt_cost
         v_summary = ", ".join(f"{t['vehicle']} ({t['load_kg']:g}kg)" for t in trs)
-        charge(
-            transport_out["pool_name"],
-            dt,
-            "transport",
-            f"Fleet dispatch on {dt}: {len(trs)} trip(s) [{v_summary}]",
-            sum(t["cost"] for t in trs),
-            [v["msg_id"] for v in transport_out["fleet"].values()],
-            "R-POOL-RESTRICT, R-TRANS-WEIGHT",
+        if dt_cost > 0 or not W["pools"]:
+            charge(
+                tr_pool_name,
+                dt,
+                "transport",
+                f"Fleet dispatch on {dt}: {len(trs)} trip(s) [{v_summary}]",
+                dt_cost,
+                [v["msg_id"] for v in transport_out["fleet"].values()],
+                "R-POOL-RESTRICT, R-TRANS-WEIGHT",
+            )
+
+    bk = shelter_out["bedding_kits"]
+    if bk["cost"] > 0:
+        avail_for_bk = (
+            max(0.0, pools_ledger[sh_pool_name]["total_committed"] - (tr_spent_running if sh_pool_name == tr_pool_name else 0.0))
+            if sh_pool_name in pools_ledger else bk["cost"]
         )
+        if bk["cost"] > avail_for_bk + 1e-6 and bk["unit_price"] > 0:
+            funded_kits = int(avail_for_bk // bk["unit_price"])
+            bk_cost_capped = round(funded_kits * bk["unit_price"], 2)
+            open_issues.append({
+                "area": "shelter",
+                "severity": "MEDIUM",
+                "rule": "P3, P4",
+                "title": f"Bedding kits capped at {funded_kits} of {bk['qty']} families due to Shelter/Transport pool limit",
+                "detail": f"Funded transport first per P4, then funded {funded_kits} bedding kits (Rs {bk_cost_capped:,.0f}) within remaining pool balance.",
+                "mitigation": "Request supplemental shelter kit grant.",
+                "escalate_to_coordinator": True,
+            })
+            bk["qty"] = funded_kits
+            bk["cost"] = bk_cost_capped
+        if bk["cost"] > 0:
+            charge(
+                sh_pool_name,
+                op_start_date,
+                "shelter",
+                f"Bedding kits ({bk['qty']} families x Rs {bk['unit_price']:g})",
+                bk["cost"],
+                bk["sources"],
+                "R-POOL-RESTRICT",
+            )
 
     # 5. Check explicit cross-pool transfer attempts
     for pt in W.get("pool_transfers", []):

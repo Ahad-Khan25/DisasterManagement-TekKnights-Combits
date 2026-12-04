@@ -151,32 +151,34 @@ def extract_segments_to_json(segments):
 
         # Check standalone displaced people updates (when families not mentioned, or alongside)
         if not chosen_fam_vals:
-            pm = re.search(r"(?:additional|extra|more|another|add|added|displaced|fewer|less)\s+(\d[\d,]*)\s+(?:displaced\s+|more\s+)?(?:people|persons|individuals|log)\b", low) or re.search(r"(\d[\d,]*)\s+(?:more|additional|extra|new)\s+(?:displaced\s+)?(?:people|persons|individuals)\b", low)
+            pm = (
+                re.search(r"(?:additional|extra|more|another|add|added|displaced|fewer|less|now|total(?:\s+of)?)\s+(\d[\d,]*)\s+(?:displaced\s+|more\s+)?(?:people|persons|individuals|log)\b", low)
+                or re.search(r"(\d[\d,]*)\s+(?:more|additional|extra|new|displaced)\s+(?:displaced\s+)?(?:people|persons|individuals|log)\b", low)
+                or re.search(r"\b(\d[\d,]*)\s+(?:people|persons)\s+(?:in\s+total|now|displaced|need\s+shelter|arrived)\b", low)
+            )
             if pm:
                 facts.append({"k": "pop", "s": "displaced_people", "v": _to_num(pm.group(1)), "u": "people"})
 
-        # 8. Budget Pools & Tranches
+        # 8. Budget Pools & Tranches (supports with or without 'Rs')
         for sent in re.split(r"(?<=[.!?;])\s+|\n+", body_clean):
             sl = sent.lower()
-            if ("commit" in sl or "fund" in sl or "pool" in sl) and "rs" in sl and not re.search(r"\b(move|transfer|borrow)\b", sl):
-                # Additive top-up vs pool definition
+            if ("commit" in sl or "fund" in sl or "pool" in sl or "budget" in sl) and not re.search(r"\b(move|transfer|borrow)\b", sl):
                 is_topup = bool(re.search(r"\b(add|added|additional|extra|top[- ]?up|supplement|more|increase)\b", sl))
-                for pm in re.finditer(r"([a-z &/]{3,30}?)?\s*(?:fund|pool|commit)\s*(?:of\s*|is\s*|to\s*)?rs\.?\s*([\d,]+)(?:\s*(?:for\s+)?([a-z ,&]+?)(?:\s+only|\s+use|\.|,|$))?", sl):
+                for pm in re.finditer(r"([a-z &/]{3,30}?)?\s*(?:fund|pool|budget|commit)\s*(?:of\s*|is\s*|to\s*|by\s*|\+\s*)?(?:rs\.?\s*)?([\d,]{4,})(?:\s*(?:for\s+)?([a-z ,&]+?)(?:\s+only|\s+use|\.|,|$))?", sl):
                     amt = _to_num(pm.group(2))
                     hint = (pm.group(1) or "") + " " + (pm.group(3) or "") + " " + sl
                     cats = [c for c in ("food", "medical", "shelter", "transport") if c in hint]
-                    if cats:
+                    if cats and amt:
                         pname = "_and_".join(cats) + "_fund"
                         if is_topup:
                             facts.append({"k": "tranche", "s": pname, "v": amt, "u": "rs"})
                         else:
                             facts.append({"k": "pool", "s": pname, "v": amt, "u": "rs", "sc": ",".join(cats)})
-                # Also catch "add Rs 50,000 to food pool"
-                for tm in re.finditer(r"rs\.?\s*([\d,]+)\s*(?:to|for|into|in)\s*(?:the\s+)?(food|medical|shelter|transport)(?:\s+and\s+(transport|shelter))?\s*(?:pool|fund)?", sl):
+                for tm in re.finditer(r"(?:rs\.?\s*)?([\d,]{4,})\s*(?:to|for|into|in)\s*(?:the\s+)?(food|medical|shelter|transport)(?:\s+and\s+(transport|shelter))?\s*(?:pool|fund|budget)?", sl):
                     amt = _to_num(tm.group(1))
                     cats = [c for c in (tm.group(2), tm.group(3)) if c]
                     pname = "_and_".join(cats) + "_fund"
-                    if is_topup and not any(f["k"] in ("pool", "tranche") and f["v"] == amt for f in facts):
+                    if is_topup and amt and not any(f["k"] in ("pool", "tranche") and f["v"] == amt for f in facts):
                         facts.append({"k": "tranche", "s": pname, "v": amt, "u": "rs"})
 
             # Explicit dated releases ("Rs 500,000 will be released on 20 Nov and Rs 400,000 on 24 Nov")
@@ -191,18 +193,18 @@ def extract_segments_to_json(segments):
                         "ef": grounding.parse_month_day(rm.group(2)),
                     })
 
-        # 9. Prices (ration, bedding kit, medicine pack, delivery)
+        # 9. Prices (ration, bedding kit, medicine pack, delivery — supports with or without 'Rs')
         if re.search(r"delivery\s+(?:is\s+)?free|delivery\s+free", low):
             facts.append({"k": "price", "s": "delivery", "v": 0, "u": "rs"})
         for item_re, subj_key, unit_lbl in [
-            (r"bedding\s*kits?[^.\n]{0,25}?rs\.?\s*([\d,]+)", "bedding_kit", "family"),
-            (r"medicine\s*packs?[^.\n]{0,25}?rs\.?\s*([\d,]+)", "medicine_pack", "person"),
-            (r"(?:ration(?:\s+pack)?|rate|price)[^.\n]{0,35}?rs\.?\s*([\d,]+)\s*(?:per\s*kg|/kg)", "ration", "kg"),
+            (r"bedding\s*kits?(?:\s+price|\s+rate|\s+cost|\s+is)?[^.\n\d]{0,20}?(?:rs\.?\s*)?([\d,]{2,})", "bedding_kit", "family"),
+            (r"medicine\s*packs?(?:\s+price|\s+rate|\s+cost|\s+is)?[^.\n\d]{0,20}?(?:rs\.?\s*)?([\d,]{2,})", "medicine_pack", "person"),
+            (r"(?:ration(?:\s+pack)?(?:\s+rate|\s+price|\s+cost)?|food\s+rate|food\s+price)[^.\n\d]{0,25}?(?:rs\.?\s*)?([\d,]{2,})(?:\s*(?:per\s*kg|/kg))?", "ration", "kg"),
             (r"rs\.?\s*([\d,]+)\s*(?:per\s*kg|/kg)", "ration", "kg"),
         ]:
             for pm in re.finditer(item_re, low):
                 val = _to_num(pm.group(1))
-                if not any(f["k"] == "price" and f["s"] == subj_key and f["v"] == val for f in facts):
+                if val is not None and not any(f["k"] == "price" and f["s"] == subj_key and f["v"] == val for f in facts):
                     facts.append({"k": "price", "s": subj_key, "v": val, "u": unit_lbl})
 
         # 10. Fleet / Vehicles
@@ -278,6 +280,37 @@ def extract_segments_to_json(segments):
         doc_m = re.search(r"(dr\.?\s+[a-z]+|doctor)\b[^.\n]{0,45}?((?:until|till|from)?\s*\d{1,2}(?::\d{2})?\s*(?:am|pm)?(?:\s*(?:to|-)\s*\d{1,2}(?::\d{2})?\s*(?:am|pm)?)?)", low)
         if doc_m:
             facts.append({"k": "clinician", "s": _snake(doc_m.group(1)), "u": "doctor", "sc": doc_m.group(2).strip()})
+
+        # 13. Universal flexible catch-all for casual live messages (e.g. "50 people", "families 130", "ration 290", "camp 320", "volunteers 32", "budget 80000")
+        if not facts:
+            nums = [_to_num(x) for x in re.findall(r"\b\d[\d,]*(?:\.\d+)?\b", low)]
+            nums = [n for n in nums if n is not None]
+            if nums:
+                n0 = nums[0]
+                if any(w in low for w in ("family", "families", "khandaan", "household")):
+                    facts.append({"k": "pop", "s": "displaced_families", "v": n0, "u": "families"})
+                elif any(w in low for w in ("people", "person", "displaced", "refugee", "victim", "log", "individual")):
+                    facts.append({"k": "pop", "s": "displaced_people", "v": n0, "u": "people"})
+                elif any(w in low for w in ("camp", "shelter", "hall", "school", "tent", "capacity")):
+                    facts.append({"k": "camp", "s": "relief_camp", "v": n0, "u": "people"})
+                elif any(w in low for w in ("volunteer", "staff", "worker", "helper")):
+                    facts.append({"k": "staff", "s": "volunteers", "v": n0, "u": "people"})
+                elif any(w in low for w in ("medicine", "medical")) and n0 < 5000:
+                    facts.append({"k": "price", "s": "medicine_pack", "v": n0, "u": "person"})
+                elif "bedding" in low and n0 < 20000:
+                    facts.append({"k": "price", "s": "bedding_kit", "v": n0, "u": "family"})
+                elif any(w in low for w in ("ration", "food", "grain", "flour", "atta", "rice")) and n0 >= 20 and n0 < 5000:
+                    facts.append({"k": "price", "s": "ration", "v": n0, "u": "kg"})
+                elif any(w in low for w in ("ration", "kg")) and n0 < 20:
+                    facts.append({"k": "rate", "s": "ration_kg_per_family_day", "v": n0, "u": "kg"})
+                elif any(w in low for w in ("pool", "fund", "budget", "grant", "donat", "money")) and n0 >= 1000:
+                    p_target = "medical_fund" if "med" in low else ("shelter_and_transport_fund" if ("trans" in low or "shelter" in low) else "food_fund")
+                    facts.append({"k": "tranche", "s": p_target, "v": n0, "u": "rs"})
+                elif any(w in low for w in ("truck", "pickup", "van", "vehicle")):
+                    vt = "pickup" if ("pickup" in low or "4x4" in low) else ("van" if "van" in low else "truck")
+                    facts.append({"k": "vehicle", "s": vt, "v": n0, "n": n0 if n0 < 50 else 1, "u": "units" if n0 < 50 else "kg"})
+                elif "day" in low and n0 <= 25:
+                    facts.append({"k": "horizon", "s": "operation_days", "v": n0, "u": "days"})
 
         messages_out.append({
             "id": idx + 1,

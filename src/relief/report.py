@@ -4,7 +4,7 @@
 - out/final_plan.json (complete structured plan, checks, messages, trace, health)
 - out/report.html, out/index.html, out/app.html (self-contained zero-CDN UI)"""
 import html, json, os, re
-from src.core import llm, trace
+from src.core import llm, pdf_export, trace
 from src.relief.rules import PRIORITY_RULES, RULES
 
 BAR = "=" * 86
@@ -256,6 +256,10 @@ def render_all(st, print_stdout=True):
 
     with open("out/full_trace.txt", "w", encoding="utf-8") as f:
         f.write(combined_txt)
+
+    pdf_bytes = pdf_export.build_plan_pdf_bytes(combined_txt)
+    with open("out/final_plan.pdf", "wb") as f:
+        f.write(pdf_bytes)
 
     payload = build_ui_payload(st, include_health=False)
     with open("out/final_plan.json", "w", encoding="utf-8") as f:

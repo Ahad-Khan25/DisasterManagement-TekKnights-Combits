@@ -260,8 +260,11 @@ def resolve_world(st, decisions, assumptions):
         return int(x.get("_eq_fams", x["value"]))
 
     if fam_facts:
+        live_set_fams = [f for f in fam_facts if f.get("is_live_update")]
         distinct_vals = sorted({_fval(f) for f in fam_facts})
-        if conflict_policy == "lower":
+        if live_set_fams:
+            chosen_f = live_set_fams[-1]
+        elif conflict_policy == "lower":
             chosen_f = min(fam_facts, key=lambda x: (_fval(x), x["fact_id"]))
         elif conflict_policy == "official":
             off = [x for x in fam_facts if x["role"] in ("district_office", "ngo_director") or "official" in x["scope"].lower()]

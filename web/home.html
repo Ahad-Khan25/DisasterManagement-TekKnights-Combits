@@ -108,9 +108,9 @@
             <span>Load pack</span>
             <input type="file" id="topPackUpload" accept=".txt,.pdf,.docx,.csv,.json,.md,.eml" multiple hidden />
           </label>
-          <button type="button" class="pill-btn pill-btn--soft" id="downloadBundleBtn" title="Download final_plan.json and full_trace.txt">
+          <button type="button" class="pill-btn pill-btn--soft" id="downloadBundleBtn" title="Download Final Plan &amp; Audit Trace as PDF">
             <svg viewBox="0 0 18 18" fill="none"><path d="M9 3.5V12M9 12L6 9M9 12L12 9M3.5 12.5V14C3.5 14.6 3.9 15 4.5 15H13.5C14.1 15 14.5 14.6 14.5 14V12.5" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg>
-            <span>Download</span>
+            <span>Download PDF</span>
           </button>
           <button type="button" class="pill-btn pill-btn--primary" id="openDrawerBtn">
             + Add message
@@ -187,7 +187,12 @@
                   <h2>Six-Area Operational Plan</h2>
                   <p class="card-sub" id="overviewMeta"></p>
                 </div>
-                <button type="button" class="link-btn" data-view="trace">View trace ↗</button>
+                <div style="display:flex;align-items:center;gap:10px;">
+                  <button type="button" class="link-btn" data-view="trace">View trace ↗</button>
+                  <button type="button" class="pill-btn pill-btn--ghost" id="clearAllOverviewBtn" style="border-color:rgba(192,57,43,0.35);color:var(--red);" title="Reset workspace and clear all messages &amp; state">
+                    Clear All
+                  </button>
+                </div>
               </div>
               <div class="table-wrap">
                 <table class="data-table data-table--comfortable">

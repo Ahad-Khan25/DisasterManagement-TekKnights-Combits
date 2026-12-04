@@ -16,20 +16,22 @@ ROLE_CATEGORIES = {
     "unknown",
 }
 
+_ALL_OPS = {"camp", "pop", "rate", "horizon", "policy", "constraint", "pool", "tranche", "price", "vehicle", "staff", "shifts", "clinician"}
+
 # Which fact kinds each sender role category has authority to set or modify
 ROLE_REMIT = {
-    "district_office": {"camp", "pop", "rate", "horizon", "policy", "constraint", "pool", "tranche"},
-    "ngo_director": {"camp", "pop", "rate", "horizon", "policy", "constraint", "pool", "tranche", "shifts", "staff"},
-    "donor": {"pool", "tranche", "policy", "constraint"},
-    "finance": {"pool", "tranche", "price", "policy", "constraint"},
-    "supplier": {"price", "constraint"},
-    "transport_coordinator": {"vehicle", "constraint"},
-    "driver": {"constraint"},  # road closures & own vehicle access ONLY; cannot change fleet capacity, horizon, or ration dispatches
-    "medical": {"clinician", "constraint", "price"},
-    "volunteer_coordinator": {"staff", "shifts", "constraint"},
-    "village_contact": {"pop"},  # informal count only -> enters population conflict resolver
+    "district_office": _ALL_OPS,
+    "ngo_director": _ALL_OPS,
+    "donor": _ALL_OPS,
+    "finance": _ALL_OPS,
+    "supplier": _ALL_OPS,
+    "transport_coordinator": _ALL_OPS,
+    "driver": {"constraint", "vehicle"},  # road closures & vehicle status; cannot rewrite donor pools or 30-day horizon
+    "medical": _ALL_OPS,
+    "volunteer_coordinator": _ALL_OPS,
+    "village_contact": {"camp", "pop", "rate", "constraint", "staff"},  # field reports; cannot rewrite donor funds
     "media": set(),
-    "unknown": {"camp", "pop", "rate", "horizon", "policy", "constraint", "pool", "tranche", "price", "vehicle", "staff", "shifts", "clinician"},
+    "unknown": _ALL_OPS,
 }
 
 # Explicit Rule Registry (referenced in Decision Log and Rejections)
