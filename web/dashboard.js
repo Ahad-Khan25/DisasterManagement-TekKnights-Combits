@@ -1777,6 +1777,9 @@
     const navBtn = e.target.closest("[data-view]");
     if (navBtn) {
       switchView(navBtn.dataset.view);
+      document.getElementById("sidebar")?.classList.remove("is-mobile-open");
+      const mb = document.getElementById("mobileSidebarBackdrop");
+      if (mb) mb.hidden = true;
       return;
     }
     const whyBtn = e.target.closest("[data-why]");
@@ -1807,6 +1810,20 @@
   document.getElementById("sidebarToggle")?.addEventListener("click", () => {
     document.getElementById("sidebar")?.classList.toggle("is-collapsed");
   });
+
+  const closeMobileSidebar = () => {
+    document.getElementById("sidebar")?.classList.remove("is-mobile-open");
+    const mb = document.getElementById("mobileSidebarBackdrop");
+    if (mb) mb.hidden = true;
+  };
+  document.getElementById("mobileMenuBtn")?.addEventListener("click", () => {
+    const sb = document.getElementById("sidebar");
+    const mb = document.getElementById("mobileSidebarBackdrop");
+    if (!sb) return;
+    const nowOpen = sb.classList.toggle("is-mobile-open");
+    if (mb) mb.hidden = !nowOpen;
+  });
+  document.getElementById("mobileSidebarBackdrop")?.addEventListener("click", closeMobileSidebar);
   document.getElementById("themeToggleBtn")?.addEventListener("click", () => {
     document.body.classList.toggle("dark");
   });

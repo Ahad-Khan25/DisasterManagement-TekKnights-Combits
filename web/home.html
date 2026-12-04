@@ -92,6 +92,9 @@
       <!-- Clean Single-Line Executive Header -->
       <header class="topbar">
         <div class="topbar-left">
+          <button type="button" class="icon-btn mobile-menu-btn" id="mobileMenuBtn" aria-label="Open navigation menu">
+            <svg viewBox="0 0 20 20" fill="none"><path d="M3.5 5.5H16.5M3.5 10H16.5M3.5 14.5H16.5" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg>
+          </button>
           <h1 id="pageTitle">Operations Overview</h1>
           <div class="topbar-meta">
             <span class="dates-chip" id="opDatesChip">Day 1 – Day 5</span>
@@ -120,6 +123,20 @@
           </button>
         </div>
       </header>
+
+      <!-- Mobile Quick-Swipe View Bar (visible on <= 820px) -->
+      <nav class="mobile-view-tabs" aria-label="Mobile views">
+        <button type="button" class="nav-item active" data-view="overview" data-title="Operations Overview"><span>Overview</span></button>
+        <button type="button" class="nav-item" data-view="shelter" data-title="Shelter &amp; Camps"><span>Shelter</span></button>
+        <button type="button" class="nav-item" data-view="food" data-title="Food &amp; Rations"><span>Food</span></button>
+        <button type="button" class="nav-item" data-view="transport" data-title="Transport &amp; Fleet"><span>Transport</span></button>
+        <button type="button" class="nav-item" data-view="medical" data-title="Medical &amp; Cold-Chain"><span>Medical</span></button>
+        <button type="button" class="nav-item" data-view="shifts" data-title="Volunteer &amp; Doctor Shifts"><span>Shifts</span></button>
+        <button type="button" class="nav-item" data-view="budget" data-title="Restricted Budget Pools"><span>Budget</span></button>
+        <button type="button" class="nav-item" data-view="messages" data-title="Field Messages"><span>Messages</span></button>
+        <button type="button" class="nav-item" data-view="trace" data-title="Execution Trace &amp; Tokens"><span>Trace</span></button>
+      </nav>
+      <div class="mobile-sidebar-backdrop" id="mobileSidebarBackdrop" hidden></div>
 
       <!-- Compact Single-Row Five-Check Verification Strip (Click any pill for "Why?") -->
       <section class="check-strip" id="fiveCheckBar" hidden aria-label="Five rubric checks">

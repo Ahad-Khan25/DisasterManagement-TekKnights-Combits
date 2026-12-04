@@ -1122,11 +1122,44 @@ body {
 }
 
 @media (max-width: 960px) {
-  .canvas { padding: 18px 20px 36px; }
+  .page-frame { padding: 10px; }
+  .canvas { padding: 16px 16px 32px; border-radius: 20px; }
+  .navbar { flex-wrap: wrap; gap: 10px; padding: 10px 12px; }
+  .brand { flex-wrap: wrap; gap: 6px; font-size: 14px; }
   .nav-links { display: none; }
+  .nav-actions { width: 100%; justify-content: space-between; flex-wrap: wrap; gap: 6px; }
   .steps-grid,
   .area-tiles-grid { grid-template-columns: 1fr; }
   .dashboard-shell { grid-template-columns: 1fr; }
   .dash-kpis { grid-template-columns: repeat(2, 1fr); }
   .bubble-field { display: none; }
+}
+
+@media (max-width: 560px) {
+  html, body { max-width: 100%; overflow-x: hidden; }
+  .page-frame { padding: 6px; }
+  .canvas { padding: 12px 12px 26px; border-radius: 16px; }
+  .intro-hud { width: calc(100% - 24px); justify-content: space-between; top: 8px; }
+  .brand-tag { font-size: 10px; padding: 2px 7px; }
+  #replayIntroBtn { display: none; }
+  .nav-actions .btn--primary { flex: 1; text-align: center; padding: 8px 12px; font-size: 12.5px; }
+  .hero { padding: 28px 0 18px; }
+  .hero-title { font-size: clamp(25px, 7.2vw, 34px); line-height: 1.15; }
+  .hero-icon-badge { width: 36px; height: 36px; border-radius: 10px; }
+  .hero-icon-badge svg { width: 20px; height: 20px; }
+  .hero-subtitle { font-size: 13.5px; margin-bottom: 18px; }
+  .hero-actions { flex-direction: column; width: 100%; gap: 8px; }
+  .hero-actions .btn,
+  .hero-actions .upload-trigger { width: 100%; justify-content: center; }
+  .vortex-stage { padding: 20px 12px; gap: 18px; border-radius: 16px; }
+  .six-areas { display: grid; grid-template-columns: repeat(3, 1fr); gap: 12px; }
+  .area-icon { width: 46px; height: 46px; border-radius: 13px; }
+  .dash-kpis { grid-template-columns: 1fr; }
+  .dash-topbar { flex-wrap: wrap; gap: 8px; }
+  .cta-finale { padding: 26px 16px !important; border-radius: 18px; }
+  .finale-actions { flex-direction: column; width: 100%; gap: 8px; }
+  .finale-actions .btn,
+  .finale-actions .upload-trigger { width: 100%; justify-content: center; }
+  .site-footer { flex-direction: column; align-items: flex-start; font-size: 11.5px; }
+  .modal-card { padding: 16px; }
 }
