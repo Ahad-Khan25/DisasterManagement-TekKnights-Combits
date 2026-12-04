@@ -15,7 +15,7 @@ def _pdf_escape(text):
     return s.replace("\\", "\\\\").replace("(", "\\(").replace(")", "\\)")
 
 
-def _wrap_line(line, max_chars=96):
+def _wrap_line(line, max_chars=94):
     if len(line) <= max_chars:
         return [line]
     indent = len(line) - len(line.lstrip(" "))
@@ -41,7 +41,7 @@ def build_plan_pdf_bytes(text_content, title="Flood Relief Operations Plan & Aud
         if set(ln.strip()) in ({"="}, {"-"}) and len(ln.strip()) > 20:
             wrapped.append(("RULE", ""))
             continue
-        for w in _wrap_line(ln, 96):
+        for w in _wrap_line(ln, 94):
             is_bold = w.startswith("[") or w.startswith("RELIEF ") or w.startswith("SECTION ") or w.startswith("FIVE ") or w.startswith("OPEN ") or w.startswith("  CUMULATIVE")
             wrapped.append(("BOLD" if is_bold else "REG", w))
 
