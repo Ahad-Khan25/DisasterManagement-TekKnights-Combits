@@ -59,12 +59,21 @@ def _compute_diff(old_plan, new_plan):
     diffs = []
     checks = [
         ("Families planned", old_plan.get("shelter", {}).get("families_planned"), new_plan.get("shelter", {}).get("families_planned"), ""),
+        ("Sheltered people", old_plan.get("shelter", {}).get("sheltered_people"), new_plan.get("shelter", {}).get("sheltered_people"), ""),
+        ("Camp capacity", old_plan.get("shelter", {}).get("total_capacity"), new_plan.get("shelter", {}).get("total_capacity"), ""),
+        ("Daily ration (kg)", old_plan.get("food", {}).get("daily_kg"), new_plan.get("food", {}).get("daily_kg"), ""),
+        ("Total ration (kg)", old_plan.get("food", {}).get("total_kg_needed"), new_plan.get("food", {}).get("total_kg_needed"), ""),
         ("Ration unit price", old_plan.get("food", {}).get("effective_unit_price"), new_plan.get("food", {}).get("effective_unit_price"), "Rs "),
         ("Total food cost", old_plan.get("food", {}).get("total_cost"), new_plan.get("food", {}).get("total_cost"), "Rs "),
+        ("Trucks needed", old_plan.get("transport", {}).get("trucks_needed"), new_plan.get("transport", {}).get("trucks_needed"), ""),
+        ("Total dispatches", old_plan.get("transport", {}).get("total_trips"), new_plan.get("transport", {}).get("total_trips"), ""),
         ("Total transport cost", old_plan.get("transport", {}).get("total_cost"), new_plan.get("transport", {}).get("total_cost"), "Rs "),
+        ("Medicine packs", old_plan.get("medical", {}).get("people_covered"), new_plan.get("medical", {}).get("people_covered"), ""),
         ("Total medical cost", old_plan.get("medical", {}).get("total_cost"), new_plan.get("medical", {}).get("total_cost"), "Rs "),
-        ("Total spent (all pools)", old_plan.get("budget", {}).get("total_spent"), new_plan.get("budget", {}).get("total_spent"), "Rs "),
         ("Volunteers available", old_plan.get("shifts", {}).get("volunteers_available"), new_plan.get("shifts", {}).get("volunteers_available"), ""),
+        ("Daily shift slots", old_plan.get("shifts", {}).get("daily_volunteer_capacity"), new_plan.get("shifts", {}).get("daily_volunteer_capacity"), ""),
+        ("Total pool funds", old_plan.get("budget", {}).get("total_committed"), new_plan.get("budget", {}).get("total_committed"), "Rs "),
+        ("Total spent (all pools)", old_plan.get("budget", {}).get("total_spent"), new_plan.get("budget", {}).get("total_spent"), "Rs "),
     ]
     for label, a, b, pref in checks:
         if a != b and a is not None and b is not None:

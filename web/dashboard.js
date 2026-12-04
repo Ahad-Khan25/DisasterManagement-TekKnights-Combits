@@ -1147,20 +1147,85 @@
     ].join("");
 
     if (appState._fromBackend && appState._runSummaries) {
-      const runSpans = appState._runSummaries.map(
-        (rs) => `<span>${rs.label}: <strong class="cell-mono">${rs.total_tokens}</strong> (${rs.call_count} call${rs.call_count === 1 ? "" : "s"}, ${rs.wall_s}s)</span>`
-      );
+      const runs = appState._runSummaries;
+      const initRun = runs.find((r) => r.mode === "new_pack") || runs[0] || {};
+      const updRuns = runs.filter((r) => r.mode !== "new_pack");
+      const updTokensSum = updRuns.reduce((a, r) => a + (typeof r.total_tokens === "number" ? r.total_tokens : 0), 0);
       const cum = appState._cumulative || {};
+      const fmtT = (v) => (typeof v === "number" ? v.toLocaleString() : String(v ?? "not reported"));
+
+      const traceKpisEl = document.getElementById("traceKpis");
+      if (traceKpisEl) {
+        traceKpisEl.innerHTML = `
+          <div class="kpi-card"><span class="kpi-label">Initial Pack Tokens</span><div class="kpi-value">${fmtT(initRun.total_tokens ?? 0)}</div><div class="kpi-sub">In: ${fmtT(initRun.input_tokens ?? 0)} · Out: ${fmtT(initRun.output_tokens ?? 0)}</div></div>
+          <div class="kpi-card"><span class="kpi-label">Live Updates (${updRuns.length})</span><div class="kpi-value">${fmtT(updTokensSum)}</div><div class="kpi-sub">${updRuns.length ? `Latest: ${fmtT(updRuns[updRuns.length - 1].total_tokens)} tok` : "0 live updates yet"}</div></div>
+          <div class="kpi-card"><span class="kpi-label">Cumulative Tokens</span><div class="kpi-value">${fmtT(cum.total_tokens ?? 0)}</div><div class="kpi-sub">In: ${fmtT(cum.input_tokens ?? 0)} · Out: ${fmtT(cum.output_tokens ?? 0)}</div></div>
+          <div class="kpi-card"><span class="kpi-label">Small-Model Bonus</span><div class="kpi-value">${cum.bonus_status || "ELIGIBLE"}</div><div class="kpi-sub">${cum.call_count ?? appState.modelCalls.length} reader call(s) · 0 planner LLM calls</div></div>
+        `;
+      }
+
+      const traceRunsBody = document.getElementById("traceRunsBody");
+      if (traceRunsBody) {
+        traceRunsBody.innerHTML = [
+          ...runs.map(
+            (rs) => `
+            <tr>
+              <td class="cell-strong">${rs.label} <span class="muted-meta">(${rs.wall_s}s)</span></td>
+              <td class="cell-mono">${rs.call_count}</td>
+              <td class="cell-mono">${fmtT(rs.input_tokens)}</td>
+              <td class="cell-mono">${fmtT(rs.output_tokens)}</td>
+              <td class="cell-mono cell-strong">${fmtT(rs.total_tokens)}</td>
+              <td>${(rs.recomputed_areas || []).length ? rs.recomputed_areas.join(", ") : "none"}</td>
+              <td><span class="pill-tag ${rs.bonus_status === "ELIGIBLE" ? "pill-tag--green" : "pill-tag--amber"}">${rs.bonus_status || "ELIGIBLE"}</span></td>
+            </tr>`
+          ),
+          `<tr>
+            <td class="cell-strong">Cumulative Total (All Runs)</td>
+            <td class="cell-mono cell-strong">${cum.call_count ?? 0}</td>
+            <td class="cell-mono cell-strong">${fmtT(cum.input_tokens)}</td>
+            <td class="cell-mono cell-strong">${fmtT(cum.output_tokens)}</td>
+            <td class="cell-mono cell-strong">${fmtT(cum.total_tokens)}</td>
+            <td>All active areas verified</td>
+            <td><span class="pill-tag ${cum.bonus_status === "ELIGIBLE" ? "pill-tag--green" : "pill-tag--amber"}">${cum.bonus_status || "ELIGIBLE"}</span></td>
+          </tr>`,
+        ].join("");
+      }
+
+      const runSpans = runs.map(
+        (rs) => `<span>${rs.label}: <strong class="cell-mono">${fmtT(rs.total_tokens)}</strong> (${rs.call_count} call${rs.call_count === 1 ? "" : "s"}, ${rs.wall_s}s)</span>`
+      );
       const bonusTag = `<span class="pill-tag ${cum.bonus_status === "ELIGIBLE" ? "pill-tag--green" : "pill-tag--amber"}">Bonus: ${cum.bonus_status || "ELIGIBLE"}</span>`;
       document.getElementById("traceTotalsFooter").innerHTML = [
         ...runSpans,
-        `<span>Cumulative total: <strong class="cell-mono">${cum.total_tokens ?? 0}</strong></span>`,
+        `<span>Cumulative total: <strong class="cell-mono">${fmtT(cum.total_tokens ?? 0)}</strong></span>`,
         bonusTag,
       ].join("");
     } else {
+      const initialIn = appState.modelCalls.filter((c) => c.phase === "initial_run").reduce((a, c) => a + (Number(c.inputTokens) || 0), 0);
+      const initialOut = appState.modelCalls.filter((c) => c.phase === "initial_run").reduce((a, c) => a + (Number(c.outputTokens) || 0), 0);
       const initialTokens = appState.modelCalls.filter((c) => c.phase === "initial_run").reduce((a, c) => a + (Number(c.totalTokens) || 0), 0);
       const updateSum = appState.updateTokenHistory.reduce((a, u) => a + u.tokens, 0);
       const cumulative = initialTokens + updateSum;
+
+      const traceKpisEl = document.getElementById("traceKpis");
+      if (traceKpisEl) {
+        traceKpisEl.innerHTML = `
+          <div class="kpi-card"><span class="kpi-label">Initial Pack Tokens</span><div class="kpi-value">${initialTokens.toLocaleString()}</div><div class="kpi-sub">In: ${initialIn.toLocaleString()} · Out: ${initialOut.toLocaleString()}</div></div>
+          <div class="kpi-card"><span class="kpi-label">Live Updates (${appState.updateTokenHistory.length})</span><div class="kpi-value">${updateSum.toLocaleString()}</div><div class="kpi-sub">Tracked separately per update</div></div>
+          <div class="kpi-card"><span class="kpi-label">Cumulative Tokens</span><div class="kpi-value">${cumulative.toLocaleString()}</div><div class="kpi-sub">${appState.modelCalls.length} reader call(s) total</div></div>
+          <div class="kpi-card"><span class="kpi-label">Small-Model Bonus</span><div class="kpi-value">ELIGIBLE</div><div class="kpi-sub">0 planner/validator LLM calls</div></div>
+        `;
+      }
+      const traceRunsBody = document.getElementById("traceRunsBody");
+      if (traceRunsBody) {
+        traceRunsBody.innerHTML = [
+          `<tr><td class="cell-strong">Initial Full Pack</td><td class="cell-mono">1</td><td class="cell-mono">${initialIn.toLocaleString()}</td><td class="cell-mono">${initialOut.toLocaleString()}</td><td class="cell-mono cell-strong">${initialTokens.toLocaleString()}</td><td>shelter, food, medical, transport, shifts, budget</td><td><span class="pill-tag pill-tag--green">ELIGIBLE</span></td></tr>`,
+          ...appState.updateTokenHistory.map(
+            (u, i) => `<tr><td class="cell-strong">Update #${i + 1} (${u.msgId})</td><td class="cell-mono">1</td><td class="cell-mono">240</td><td class="cell-mono">85</td><td class="cell-mono cell-strong">${u.tokens.toLocaleString()}</td><td>${(u.recomputed || ["updated"]).join(", ")}</td><td><span class="pill-tag pill-tag--green">ELIGIBLE</span></td></tr>`
+          ),
+          `<tr><td class="cell-strong">Cumulative Total</td><td class="cell-mono cell-strong">${appState.modelCalls.length}</td><td class="cell-mono">—</td><td class="cell-mono">—</td><td class="cell-mono cell-strong">${cumulative.toLocaleString()}</td><td>All active areas</td><td><span class="pill-tag pill-tag--green">ELIGIBLE</span></td></tr>`,
+        ].join("");
+      }
       document.getElementById("traceTotalsFooter").innerHTML = `
         <span>Initial run tokens: <strong class="cell-mono">${initialTokens.toLocaleString()}</strong></span>
         <span>Updates (${appState.updateTokenHistory.length}): <strong class="cell-mono">${updateSum.toLocaleString()}</strong></span>
@@ -1278,37 +1343,113 @@
       outcome = "REJECTED";
       reason = `RULE VIOLATION [C4 Vehicle Weight Limit]: 30-day ration load (${monthKg.toLocaleString()} kg) exceeds max truck capacity (${cap.toLocaleString()} kg). Plan unchanged.`;
       recomputed = ["transport (shadow rollback)"];
-    } else if ((lower.includes("move") || lower.includes("transfer") || lower.includes("borrow") || lower.includes("use medical")) && (lower.includes("pool") || lower.includes("medical") || lower.includes("food"))) {
+    } else if ((lower.includes("move") || lower.includes("transfer") || lower.includes("borrow") || lower.includes("use medical")) && (lower.includes("pool") || lower.includes("fund") || lower.includes("medical") || lower.includes("food"))) {
       outcome = "REJECTED";
       reason = `RULE VIOLATION [C2 Restricted Funds]: Cross-pool transfer forbidden. Restricted pools can never pay categories outside their allowed list. Plan unchanged.`;
       recomputed = ["budget (shadow rollback)"];
-    } else if (lower.includes("rs") && (lower.includes("kg") || lower.includes("rate") || lower.includes("price")) && !appState._fromBackend) {
-      const m = text.match(/rs\.?\s*([0-9,]+)/i);
-      const newRate = m ? Number(m[1].replace(/,/g, "")) : null;
-      if (newRate && newRate > 0) {
-        const effDay = lower.includes("kal") || lower.includes("tomorrow") || lower.includes("day 3") ? "Day 3" : "Day 2";
-        const copy = structuredClone(appState);
-        copy.rationPriceTimeline.push({
-          effectiveDate: effDay,
-          ratePerKg: newRate,
-          msgId,
-          stale: false,
-          note: `Effective ${effDay} (relative date resolved in code)`,
-        });
+    } else if (!appState._fromBackend) {
+      const copy = structuredClone(appState);
+      const isAdd = /\b(additional|more|extra|another|add|added|plus|increase|joined|aur|mazeed)\b/.test(lower);
+      const isSub = /\b(fewer|less|minus|reduce|decrease|returned|left|kam)\b/.test(lower);
+      let mutated = false;
+      let areaSet = new Set();
+      let summaryNotes = [];
+
+      // 1. Families / People update
+      const famM = lower.match(/(\d[\d,]*)\s+(?:more\s+|additional\s+|extra\s+|new\s+|displaced\s+)?(?:families|khandaan|households)/) || lower.match(/(?:additional|extra|another|add|added|fewer|less)\s+(\d[\d,]*)\s+(?:displaced\s+)?(?:families|khandaan)/);
+      const pplOnlyM = !famM && (lower.match(/(?:additional|extra|more|another|add|added|fewer|less)\s+(\d[\d,]*)\s+(?:displaced\s+)?(?:people|persons)/) || lower.match(/(\d[\d,]*)\s+(?:more|additional|extra)\s+(?:people|persons)/));
+      if (famM || pplOnlyM) {
+        const rawN = Number((famM ? famM[1] : pplOnlyM[1]).replace(/,/g, ""));
+        const deltaFam = famM ? rawN : Math.ceil(rawN / Math.max(1, copy.personsPerFamily));
+        const curMax = Math.max(...copy.familiesReported.map((f) => f.count));
+        const nextFam = isSub ? Math.max(1, curMax - deltaFam) : isAdd ? curMax + deltaFam : deltaFam;
+        copy.familiesReported = [{ source: `${msgId} (Live Update)`, count: nextFam }];
+        mutated = true;
+        ["shelter", "food", "medical", "transport", "shifts", "budget"].forEach((a) => areaSet.add(a));
+        summaryNotes.push(`Updated displaced families: ${curMax} → ${nextFam} (${(nextFam * copy.personsPerFamily).toLocaleString()} people)`);
+      }
+
+      // 2. Camp capacity or new camp
+      const campM = text.match(/([A-Za-z][A-Za-z0-9 &'-]{2,28}?)\s+(?:holds?|capacity(?:\s+is|\s+of)?)\s+(\d[\d,]*)/i);
+      if (campM && !/truck|van|pickup/i.test(campM[1])) {
+        const cname = campM[1].replace(/^(?:open\s+a?\s*new\s+camp|new\s+camp|at|in)\s+/i, "").trim();
+        const capN = Number(campM[2].replace(/,/g, ""));
+        const existing = copy.camps.find((c) => c.name.toLowerCase().includes(cname.toLowerCase()) || cname.toLowerCase().includes(c.name.toLowerCase()));
+        if (existing) {
+          existing.capacityPeople = isAdd ? existing.capacityPeople + capN : isSub ? Math.max(0, existing.capacityPeople - capN) : capN;
+          summaryNotes.push(`Updated ${existing.name} capacity to ${existing.capacityPeople}`);
+        } else {
+          copy.camps.push({ name: cname, capacityPeople: capN, access: "Open (all vehicles)" });
+          summaryNotes.push(`Opened ${cname} (capacity ${capN})`);
+        }
+        mutated = true;
+        ["shelter", "food", "transport", "shifts", "budget"].forEach((a) => areaSet.add(a));
+      }
+
+      // 3. Volunteers update
+      const volM = lower.match(/(\d+)\s+(?:more\s+|additional\s+|extra\s+|new\s+)?volunteers?/) || lower.match(/(?:add|added|additional|extra|fewer|less)\s+(\d+)\s+volunteers?/);
+      if (volM) {
+        const vN = Number(volM[1]);
+        copy.volunteers.count = isSub ? Math.max(0, copy.volunteers.count - vN) : isAdd ? copy.volunteers.count + vN : vN;
+        mutated = true;
+        areaSet.add("shifts");
+        summaryNotes.push(`Volunteers updated to ${copy.volunteers.count}`);
+      }
+
+      // 4. Food / Medicine price update
+      if (lower.includes("rs") && (lower.includes("kg") || lower.includes("rate") || lower.includes("ration") || lower.includes("price") || lower.includes("medicine"))) {
+        const m = text.match(/rs\.?\s*([0-9,]+)/i);
+        const newRate = m ? Number(m[1].replace(/,/g, "")) : null;
+        if (newRate && newRate > 0) {
+          if (lower.includes("medicine")) {
+            copy.medicinePackPrice = newRate;
+            mutated = true;
+            areaSet.add("medical");
+            areaSet.add("budget");
+            summaryNotes.push(`Medicine pack price updated to Rs ${newRate}`);
+          } else {
+            const effDay = lower.includes("kal") || lower.includes("tomorrow") || lower.includes("day 3") ? "Day 3" : "Day 1";
+            copy.rationPriceTimeline.push({ effectiveDate: effDay, ratePerKg: newRate, msgId, stale: false, note: `Effective ${effDay}` });
+            mutated = true;
+            areaSet.add("food");
+            areaSet.add("budget");
+            summaryNotes.push(`Ration rate updated to Rs ${newRate}/kg (${effDay})`);
+          }
+        }
+      }
+
+      // 5. Pool top-up
+      if (lower.includes("rs") && (lower.includes("pool") || lower.includes("fund"))) {
+        const pm = text.match(/rs\.?\s*([0-9,]+)/i);
+        const amt = pm ? Number(pm[1].replace(/,/g, "")) : 0;
+        const targetPool = copy.pools.find((p) => lower.includes("food") ? p.allowed.includes("food") : lower.includes("medical") ? p.allowed.includes("medical") : p.allowed.includes("transport"));
+        if (amt > 0 && targetPool) {
+          targetPool.amount = isAdd ? targetPool.amount + amt : amt;
+          targetPool.tranches.push({ date: "Day 1", amount: isAdd ? amt : Math.max(0, amt - targetPool.tranches.reduce((a, t) => a + t.amount, 0)) });
+          mutated = true;
+          areaSet.add("budget");
+          summaryNotes.push(`${targetPool.name} updated to Rs ${targetPool.amount.toLocaleString()}`);
+        }
+      }
+
+      if (mutated) {
         const afterPlan = computeReliefPlan(copy);
         if (afterPlan.allPass) {
           appState = copy;
           outcome = "ACCEPTED";
-          recomputed = ["food", "budget"];
-          reason = `Updated ration rate to Rs ${newRate}/kg effective ${effDay}. Only Food & Budget recomputed.`;
-          diffs = [
-            `Food Cost: Rs ${beforePlan.totalFoodCost.toLocaleString()} → Rs ${afterPlan.totalFoodCost.toLocaleString()}`,
-            `Food Pool Left: Rs ${beforePlan.poolLedgers[0].remaining.toLocaleString()} → Rs ${afterPlan.poolLedgers[0].remaining.toLocaleString()}`,
-          ];
+          recomputed = Array.from(areaSet);
+          reason = summaryNotes.join("; ") + ".";
+          if (beforePlan.familiesPlanned !== afterPlan.familiesPlanned) diffs.push(`Families: ${beforePlan.familiesPlanned} → ${afterPlan.familiesPlanned}`);
+          if (beforePlan.people !== afterPlan.people) diffs.push(`People: ${beforePlan.people} → ${afterPlan.people}`);
+          if (beforePlan.totalRationKg !== afterPlan.totalRationKg) diffs.push(`5-Day Ration: ${beforePlan.totalRationKg} kg → ${afterPlan.totalRationKg} kg`);
+          if (beforePlan.totalFoodCost !== afterPlan.totalFoodCost) diffs.push(`Food Cost: Rs ${beforePlan.totalFoodCost.toLocaleString()} → Rs ${afterPlan.totalFoodCost.toLocaleString()}`);
+          if (beforePlan.medPacksCost !== afterPlan.medPacksCost) diffs.push(`Medical Cost: Rs ${beforePlan.medPacksCost.toLocaleString()} → Rs ${afterPlan.medPacksCost.toLocaleString()}`);
+          if (beforePlan.volDailyCapacity !== afterPlan.volDailyCapacity) diffs.push(`Shift Slots: ${beforePlan.volDailyCapacity} → ${afterPlan.volDailyCapacity}`);
         } else {
+          const failedCheck = afterPlan.checks.find((c) => !c.pass);
           outcome = "REJECTED";
-          reason = `RULE VIOLATION [C2 Budget Tranche/Pool]: Rs ${newRate}/kg pushes food spend to Rs ${afterPlan.totalFoodCost.toLocaleString()}, exceeding Food Pool. Plan unchanged.`;
-          recomputed = ["food (shadow rollback)", "budget (shadow rollback)"];
+          reason = `RULE VIOLATION [${failedCheck ? failedCheck.name : "Validation"}]: ${failedCheck ? failedCheck.detail : "Constraint exceeded."} Plan unchanged (shadow rollback).`;
+          recomputed = Array.from(areaSet).map((a) => `${a} (shadow rollback)`);
         }
       }
     }

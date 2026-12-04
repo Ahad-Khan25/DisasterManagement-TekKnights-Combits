@@ -29,7 +29,7 @@ ROLE_REMIT = {
     "volunteer_coordinator": {"staff", "shifts", "constraint"},
     "village_contact": {"pop"},  # informal count only -> enters population conflict resolver
     "media": set(),
-    "unknown": set(),
+    "unknown": {"camp", "pop", "rate", "horizon", "policy", "constraint", "pool", "tranche", "price", "vehicle", "staff", "shifts", "clinician"},
 }
 
 # Explicit Rule Registry (referenced in Decision Log and Rejections)

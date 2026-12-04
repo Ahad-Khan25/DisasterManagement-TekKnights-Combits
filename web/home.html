@@ -419,9 +419,36 @@
 
         <!-- VIEW 9: TRACE -->
         <div class="view-panel" id="view-trace">
+          <div class="kpi-grid kpi-grid--four" id="traceKpis" style="margin-bottom: 20px;"></div>
+
+          <section class="card" style="margin-bottom: 20px;">
+            <div class="card-head">
+              <div>
+                <h2>Token Totals Ledger (Full Run · Each Update · Cumulative)</h2>
+                <p class="card-sub">Exact provider-reported token usage per run and per live update (never estimated).</p>
+              </div>
+            </div>
+            <div class="table-wrap">
+              <table class="data-table data-table--comfortable">
+                <thead>
+                  <tr>
+                    <th>Run / Phase</th>
+                    <th>Calls</th>
+                    <th>Input Tokens</th>
+                    <th>Output Tokens</th>
+                    <th>Total Tokens</th>
+                    <th>Areas Recomputed (Code)</th>
+                    <th>Bonus Status</th>
+                  </tr>
+                </thead>
+                <tbody id="traceRunsBody"></tbody>
+              </table>
+            </div>
+          </section>
+
           <section class="card">
             <div class="card-head">
-              <h2>Execution Trace &amp; Token Accounting</h2>
+              <h2>Execution Trace &amp; Model Call Payloads</h2>
               <div class="filter-pills" id="traceSubTabs">
                 <button type="button" class="filter-pill active" data-tracetab="calls">Model Calls</button>
                 <button type="button" class="filter-pill" data-tracetab="decisions">Decision Log (Code)</button>

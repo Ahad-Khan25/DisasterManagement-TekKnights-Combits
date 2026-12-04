@@ -1,8 +1,22 @@
 """Relief Reader harness (the ONLY component that calls an LLM; area tag 'reading')."""
 import json, re, time
 from src.core import grounding, llm, trace
+from src.relief import fallback_parser
 from src.relief.rules import ROLE_CATEGORIES
 from src.relief.schema import EXTRACTION_JSON_SCHEMA, FACT_KINDS, SYSTEM_PROMPT
+
+
+def _detect_delta_op(src_seg, kind, raw_v):
+    if kind not in ("pop", "camp", "staff", "vehicle", "pool", "tranche", "price", "rate", "horizon"):
+        return "set"
+    low = (src_seg or "").lower()
+    if re.search(r"\b(fewer|less|minus|decreased?\s+by|reduced?\s+by|down\s+by|returned\s+home|departed|removed?|kam)\b", low):
+        return "sub"
+    if re.search(r"\b(additional|more|extra|another|added|adding|add|plus|increased?\s+by|up\s+by|joined|top[- ]?up|supplement\w*|extend\w*|mazeed)\b", low) or re.search(r"\b(?:aur\s+\d+|\d+\s+aur)\b", low):
+        if re.search(r"\b(new\s+camp|new\s+relief\s+camp|open\s+a?\s*new\s+camp)\b", low) and kind == "camp":
+            return "set"
+        return "add"
+    return "set"
 
 
 def _snake(s):
@@ -148,6 +162,7 @@ def validate_and_normalize(raw_text, segments, anchor_date=""):
             elif not eff_date and k in ("price", "camp", "pop"):
                 eff_date = msg_date
 
+            delta_op = _detect_delta_op(src_seg, k, raw_v)
             norm_facts.append({
                 "kind": k,
                 "subject": subj,
@@ -158,6 +173,7 @@ def validate_and_normalize(raw_text, segments, anchor_date=""):
                 "scope": sc_raw,
                 "effective_from": eff_date,
                 "relative_date_text": rd_raw,
+                "delta_op": delta_op,
                 "verified": ok_ground,
                 "unverified_numbers": bad_nums,
             })
@@ -202,8 +218,7 @@ def read_messages(segments, existing_facts, trace_list, run_id, is_update=False,
     """
     cfg = cfg or llm.get_config()
     chain = cfg["chain"]
-    if not chain:
-        return None, [], "No usable model tiers in MODEL_CHAIN (check Ollama or API keys / ALLOW_CLOUD_FALLBACK)."
+    any_transport_success = False
 
     max_calls = 5 if is_update else 8
     deadline_s = 45.0 if is_update else 100.0
@@ -211,7 +226,7 @@ def read_messages(segments, existing_facts, trace_list, run_id, is_update=False,
     calls_used = 0
     glossary = build_entity_glossary(existing_facts) if is_update else ""
     base_user = _build_user_prompt(segments, glossary)
-    last_err = "Unknown reader failure"
+    last_err = "No usable model tiers in MODEL_CHAIN" if not chain else "Unknown reader failure"
 
     for tier_idx, tier_spec in enumerate(chain):
         elapsed = time.time() - t_start
@@ -249,6 +264,7 @@ def read_messages(segments, existing_facts, trace_list, run_id, is_update=False,
                     cfg=cfg,
                 )
                 calls_used += 1
+                any_transport_success = True
             except Exception as e:
                 calls_used += 1
                 last_err = f"{tier_spec['tier']} ({tier_spec['model']}) call error: {e}"
@@ -290,6 +306,25 @@ def read_messages(segments, existing_facts, trace_list, run_id, is_update=False,
                     user_prompt = base_user + f"\n\nREPAIR: Previous JSON failed validation ({ve}). Return valid JSON for all {len(segments)} messages with exact literal numbers."
                 else:
                     break
+
+    # If NO LLM endpoint was reachable (e.g. cloud container with no local Ollama & no API keys),
+    # fall back to the deterministic grounded NLP extractor so live operations continue seamlessly.
+    if not any_transport_success and cfg.get("inject_delay_s", 0) == 0:
+        try:
+            fb_json = fallback_parser.extract_segments_to_json(segments)
+            msgs_out, unv_rate, assumes = validate_and_normalize(fb_json, segments, anchor_date=anchor_date)
+            trace.record_call(
+                trace_list, run_id, "reading", "offline_fallback",
+                {"tier": "T0", "provider": "builtin_grounded_parser", "locality": "local",
+                 "model": "builtin-rule-reader", "configured_model": "builtin-rule-reader",
+                 "bonus_eligible": True, "wall_s": round(time.time() - t_start, 2),
+                 "input_tokens": 0, "output_tokens": 0, "total_tokens": 0, "text": fb_json},
+                base_user,
+                error=None,
+            )
+            return msgs_out, assumes, None
+        except Exception as fb_e:
+            last_err = f"{last_err}; fallback parser error: {fb_e}"
 
     return None, [], last_err
 

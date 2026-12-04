@@ -88,6 +88,9 @@ class ReliefHTTPHandler(http.server.BaseHTTPRequestHandler):
             if txt:
                 if payload.get("reset"):
                     shutil.rmtree(".state", ignore_errors=True)
+                elif not state.load_state().get("plan"):
+                    # If container restarted before a live update, hydrate baseline sample pack first
+                    orchestrator.run_file("data/sample_pack.txt")
                 with tempfile.NamedTemporaryFile("w", suffix=".txt", delete=False, encoding="utf-8") as tf:
                     tf.write(txt)
                     tmp = tf.name

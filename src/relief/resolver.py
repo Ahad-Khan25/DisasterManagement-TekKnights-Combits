@@ -141,12 +141,17 @@ def resolve_world(st, decisions, assumptions):
     # 1. Operation Horizon
     horizons = [f for f in active if f["kind"] == "horizon"]
     if horizons:
-        hf = horizons[-1]
-        days = int(hf["value"] or 5)
+        set_h = [f for f in horizons if f.get("delta_op", "set") == "set"]
+        delta_h = [f for f in horizons if f.get("delta_op") in ("add", "sub")]
+        hf = set_h[-1] if set_h else horizons[0]
+        days = int(hf["value"] or 5) if set_h else 5
+        for dh in delta_h:
+            days += int(dh["value"] or 0) if dh["delta_op"] == "add" else -int(dh["value"] or 0)
+        days = max(1, days)
         start_d = hf["effective_from"] or grounding.parse_month_day(hf["scope"])
         end_d = grounding.parse_month_day(hf["scope"]) if hf["effective_from"] else ""
         op_dates = _expand_date_range(start_d, end_d, days)
-        horizon_srcs = [hf["msg_id"]]
+        horizon_srcs = sorted({f["msg_id"] for f in horizons})
     else:
         known_dates = sorted(m["date"] for m in st["messages"] if m.get("date"))
         anchor = grounding.shift_mmdd(known_dates[-1], 1) if known_dates else "11-20"
@@ -192,6 +197,7 @@ def resolve_world(st, decisions, assumptions):
 
     # 3. Rates (persons_per_family, women_children_pct, ration_kg_per_family_day)
     rates = {}
+    rate_vals = {}
     for rf in active:
         if rf["kind"] == "rate" and rf.get("value") is not None:
             key = rf["subject"]
@@ -206,41 +212,68 @@ def resolve_world(st, decisions, assumptions):
                 k_norm = "ration_kg_per_family_day"
             else:
                 k_norm = key
-            if k_norm in rates and rates[k_norm]["fact_id"] != rf["fact_id"]:
-                rates[k_norm]["status"] = "stale"
-                rates[k_norm]["status_reason"] = f"stale: replaced by msg {rf['msg_id']}"
+            dop = rf.get("delta_op", "set")
+            if dop in ("add", "sub") and k_norm in rate_vals:
+                rate_vals[k_norm] = max(0.1, rate_vals[k_norm] + (float(rf["value"]) if dop == "add" else -float(rf["value"])))
+            else:
+                if k_norm in rates and rates[k_norm]["fact_id"] != rf["fact_id"]:
+                    rates[k_norm]["status"] = "stale"
+                    rates[k_norm]["status_reason"] = f"stale: replaced by msg {rf['msg_id']}"
+                rate_vals[k_norm] = float(rf["value"])
             rates[k_norm] = rf
 
-    ppf = float(rates["persons_per_family"]["value"]) if "persons_per_family" in rates else 5.0
+    ppf = rate_vals.get("persons_per_family", 5.0)
     ppf_srcs = [rates["persons_per_family"]["msg_id"]] if "persons_per_family" in rates else []
-    wc_raw = float(rates["women_children_pct"]["value"]) if "women_children_pct" in rates else 50.0
+    wc_raw = rate_vals.get("women_children_pct", 50.0)
     wc_share = wc_raw / 100.0 if wc_raw > 1.0 else wc_raw
     wc_rate_srcs = [rates["women_children_pct"]["msg_id"]] if "women_children_pct" in rates else []
-    ration_rate = float(rates["ration_kg_per_family_day"]["value"]) if "ration_kg_per_family_day" in rates else 3.0
+    ration_rate = rate_vals.get("ration_kg_per_family_day", 3.0)
     ration_srcs = [rates["ration_kg_per_family_day"]["msg_id"]] if "ration_kg_per_family_day" in rates else []
 
-    # 4. Population Counts & Conflict Resolution
-    fam_facts = [f for f in active if f["kind"] == "pop" and ("famil" in f["subject"] or f["unit"] == "families")]
+    # 4. Population Counts, Conflict Resolution & Live Deltas (+ / -)
+    import math as _math
+    raw_fam_facts = [f for f in active if f["kind"] == "pop" and ("famil" in f["subject"] or f["unit"] == "families") and f.get("value") is not None]
+    fam_msg_ids = {f["msg_id"] for f in raw_fam_facts}
+    # Convert standalone displaced-people updates into equivalent family counts when no family count was in the same message
+    standalone_ppl_facts = [
+        f for f in active
+        if f["kind"] == "pop" and f["msg_id"] not in fam_msg_ids and f.get("value") is not None
+        and ("people" in f["subject"] or "person" in f["subject"] or "displaced" in f["subject"] or f["unit"] in ("people", "persons"))
+    ]
+
+    fam_facts = [f for f in raw_fam_facts if f.get("delta_op", "set") == "set"]
+    delta_fam_facts = [f for f in raw_fam_facts if f.get("delta_op") in ("add", "sub")]
+    for pf in standalone_ppl_facts:
+        eq_fams = int(_math.ceil(float(pf["value"]) / max(1.0, ppf)))
+        synth = dict(pf, _eq_fams=eq_fams)
+        if pf.get("delta_op") in ("add", "sub"):
+            delta_fam_facts.append(synth)
+        else:
+            fam_facts.append(synth)
+
     vulnerable_groups = {}
     for f in active:
-        if f["kind"] == "pop" and f not in fam_facts and f.get("value") is not None:
+        if f["kind"] == "pop" and f not in raw_fam_facts and f not in standalone_ppl_facts and f["msg_id"] not in fam_msg_ids and f.get("value") is not None:
             vulnerable_groups[f["subject"]] = {"count": int(f["value"]), "msg_id": f["msg_id"]}
 
+    def _fval(x):
+        return int(x.get("_eq_fams", x["value"]))
+
     if fam_facts:
-        distinct_vals = sorted({int(f["value"]) for f in fam_facts})
+        distinct_vals = sorted({_fval(f) for f in fam_facts})
         if conflict_policy == "lower":
-            chosen_f = min(fam_facts, key=lambda x: (x["value"], x["fact_id"]))
+            chosen_f = min(fam_facts, key=lambda x: (_fval(x), x["fact_id"]))
         elif conflict_policy == "official":
             off = [x for x in fam_facts if x["role"] in ("district_office", "ngo_director") or "official" in x["scope"].lower()]
             chosen_f = (off[-1] if off else fam_facts[-1])
         else:
-            chosen_f = max(fam_facts, key=lambda x: (x["value"], x["fact_id"]))
+            chosen_f = max(fam_facts, key=lambda x: (_fval(x), x["fact_id"]))
 
-        families_planned = int(chosen_f["value"])
+        families_planned = _fval(chosen_f)
         all_fam_srcs = sorted({f["msg_id"] for f in fam_facts} | set(conflict_srcs))
         if len(distinct_vals) > 1:
             for f in fam_facts:
-                if f is not chosen_f and int(f["value"]) != families_planned:
+                if f is not chosen_f and _fval(f) != families_planned and "_eq_fams" not in f:
                     f["status"] = "conflict_resolved"
                     f["rule_id"] = conflict_rule_id
                     f["status_reason"] = f"Conflict between counts {distinct_vals}: selected {families_planned} families (Msg #{chosen_f['msg_id']}) per {conflict_rule_id}."
@@ -255,12 +288,34 @@ def resolve_world(st, decisions, assumptions):
         families_planned = 0
         all_fam_srcs = []
 
-    # 5. Camps (effective-dated capacity supersession)
+    for df in delta_fam_facts:
+        dv = _fval(df)
+        prev_fp = families_planned
+        if df.get("delta_op") == "sub":
+            families_planned = max(0, families_planned - dv)
+        else:
+            families_planned += dv
+        if df["msg_id"] not in all_fam_srcs:
+            all_fam_srcs.append(df["msg_id"])
+        decisions.append({
+            "decision": f"Applied live population {'addition' if df.get('delta_op') != 'sub' else 'reduction'} (Msg #{df['msg_id']})",
+            "value": f"{prev_fp} -> {families_planned} families ({int(round(families_planned * ppf))} people)",
+            "sources": [df["msg_id"]],
+            "rule": "LIVE-DELTA",
+            "detail": f"Adjusted displaced family count by {'+' if df.get('delta_op') != 'sub' else '-'}{dv} families.",
+        })
+
+    # 5. Camps (effective-dated capacity supersession + live deltas)
     camps_by_key = {}
     for cf in active:
         if cf["kind"] == "camp" and cf.get("value") is not None:
-            ck = cf["subject"]
-            if ck in camps_by_key:
+            ck = _match_entity_name(cf["subject"], set(camps_by_key.keys())) if camps_by_key else cf["subject"]
+            dop = cf.get("delta_op", "set")
+            if ck in camps_by_key and dop in ("add", "sub"):
+                delta_c = int(cf["value"]) if dop == "add" else -int(cf["value"])
+                camps_by_key[ck]["capacity"] = max(0, camps_by_key[ck]["capacity"] + delta_c)
+                camps_by_key[ck]["msg_id"] = cf["msg_id"]
+            elif ck in camps_by_key:
                 prev = camps_by_key[ck]["fact"]
                 prev_rank = (prev["effective_from"] or prev["msg_date"] or "00-00", prev["fact_id"])
                 new_rank = (cf["effective_from"] or cf["msg_date"] or "00-00", cf["fact_id"])
@@ -273,7 +328,7 @@ def resolve_world(st, decisions, assumptions):
                     cf["status"] = "stale"
                     cf["status_reason"] = f"stale: replaced by msg {prev['msg_id']}"
             else:
-                camps_by_key[ck] = {"name": ck, "capacity": int(cf["value"]), "msg_id": cf["msg_id"], "fact": cf, "effective_from": cf["effective_from"]}
+                camps_by_key[cf["subject"]] = {"name": cf["subject"], "capacity": int(cf["value"]), "msg_id": cf["msg_id"], "fact": cf, "effective_from": cf["effective_from"]}
 
     # 6. Effective-Dated Price Timeline
     prices_by_item = {}
@@ -328,7 +383,7 @@ def resolve_world(st, decisions, assumptions):
     if "delivery" in price_timeline and price_timeline["delivery"]["latest"]["price"] == 0:
         assumptions.append(f"A-DELIVERY: Supplier stated free delivery (Msg #{price_timeline['delivery']['latest']['msg_id']}); interpreted as Rs 0 supplier delivery fee to dispatch point (camp distribution still requires fleet transport).")
 
-    # 7. Budget Pools & Tranches
+    # 7. Budget Pools & Tranches (supports live top-ups & supplemental tranches)
     pools = {}
     for pf in active:
         if pf["kind"] == "pool" and pf.get("value") is not None:
@@ -337,14 +392,24 @@ def resolve_world(st, decisions, assumptions):
                 for c in ("food", "medical", "shelter", "transport"):
                     if c in pf["subject"]:
                         cats.add(c)
-            pools[pf["subject"]] = {
-                "name": pf["subject"],
-                "total": float(pf["value"]),
-                "allowed_categories": sorted(cats),
-                "tranches": [],
-                "expires_on": pf["effective_from"] or "",
-                "sources": [pf["msg_id"]],
-            }
+            existing_pk = _match_entity_name(pf["subject"], set(pools.keys())) if pools else pf["subject"]
+            if existing_pk in pools and pf.get("delta_op") in ("add", "sub"):
+                dv = float(pf["value"]) if pf["delta_op"] == "add" else -float(pf["value"])
+                pools[existing_pk]["total"] = max(0.0, pools[existing_pk]["total"] + dv)
+                if dv > 0:
+                    pools[existing_pk]["tranches"].append({"amount": dv, "date": pf["effective_from"] or op_dates[0], "msg_id": pf["msg_id"]})
+                if pf["msg_id"] not in pools[existing_pk]["sources"]:
+                    pools[existing_pk]["sources"].append(pf["msg_id"])
+            else:
+                pk_use = existing_pk if existing_pk in pools else pf["subject"]
+                pools[pk_use] = {
+                    "name": pk_use,
+                    "total": float(pf["value"]),
+                    "allowed_categories": sorted(cats) or (pools[pk_use]["allowed_categories"] if pk_use in pools else []),
+                    "tranches": [],
+                    "expires_on": pf["effective_from"] or "",
+                    "sources": [pf["msg_id"]],
+                }
 
     for tf in active:
         if tf["kind"] == "tranche" and tf.get("value") is not None and pools:
@@ -363,8 +428,11 @@ def resolve_world(st, decisions, assumptions):
             p["tranches"] = [{"amount": p["total"], "date": op_dates[0], "msg_id": p["sources"][0]}]
         else:
             p["tranches"].sort(key=lambda x: x["date"])
+            tr_sum = sum(t["amount"] for t in p["tranches"])
+            if tr_sum > p["total"]:
+                p["total"] = tr_sum
 
-    # 8. Vehicles & Fleet
+    # 8. Vehicles & Fleet (supports adding units or updating capacity/cost)
     fleet = {}
     for vf in active:
         if vf["kind"] == "vehicle" and vf.get("value") is not None:
@@ -376,14 +444,27 @@ def resolve_world(st, decisions, assumptions):
             attrs = {a.strip().lower().replace(" ", "_") for a in re.split(r"[,;+]+", vf["scope"] or "") if a.strip()}
             if "4x4" in vf["subject"]:
                 attrs.add("4x4")
-            fleet[vtype] = {
-                "type": vtype,
-                "count": int(vf["count"] or 1),
-                "capacity_kg": float(vf["value"]),
-                "cost_per_trip": float(vf["cost"] or 0),
-                "attributes": sorted(attrs),
-                "msg_id": vf["msg_id"],
-            }
+            if vtype in fleet and vf.get("delta_op") in ("add", "sub"):
+                dc = int(vf["count"] or (vf["value"] if vf["unit"] == "units" else 1))
+                fleet[vtype]["count"] = max(0, fleet[vtype]["count"] + (dc if vf["delta_op"] == "add" else -dc))
+                if vf.get("cost"):
+                    fleet[vtype]["cost_per_trip"] = float(vf["cost"])
+                fleet[vtype]["msg_id"] = vf["msg_id"]
+            elif vtype in fleet and vf["unit"] == "units":
+                fleet[vtype]["count"] = int(vf["count"] or vf["value"] or 1)
+                if vf.get("cost"):
+                    fleet[vtype]["cost_per_trip"] = float(vf["cost"])
+                fleet[vtype]["msg_id"] = vf["msg_id"]
+            else:
+                prev_v = fleet.get(vtype, {})
+                fleet[vtype] = {
+                    "type": vtype,
+                    "count": int(vf["count"] or prev_v.get("count") or 1),
+                    "capacity_kg": float(vf["value"]) if float(vf["value"]) >= 50 else float(prev_v.get("capacity_kg") or 1000),
+                    "cost_per_trip": float(vf["cost"] if vf.get("cost") is not None else prev_v.get("cost_per_trip", 0)),
+                    "attributes": sorted(attrs or set(prev_v.get("attributes") or [])),
+                    "msg_id": vf["msg_id"],
+                }
 
     # 9. Constraints (road closures, camp vehicle rules, cold-chain cargo attrs, unavailability, fuel/trip caps, min order, curfew)
     closed_roads = []
@@ -401,7 +482,10 @@ def resolve_world(st, decisions, assumptions):
             sc = (cf["scope"] or "").lower()
             subj = cf["subject"].lower()
             if u == "road_status" or sc == "closed" or "bridge" in subj or "road" in subj or "sarak" in subj:
-                if "closed" in sc or "band" in sc or not u or u == "road_status":
+                if "open" in sc or "reopen" in sc or "khul" in sc:
+                    closed_roads.clear()
+                    camp_only_vehicles.clear()
+                elif "closed" in sc or "band" in sc or not u or u == "road_status":
                     closed_roads.append({"road": cf["subject"], "status": "closed", "msg_id": cf["msg_id"]})
             if u == "only_vehicle" or ("pickup" in sc and any(ck in subj or subj in ck for ck in camps_by_key)):
                 # Also resolve camp name from raw message text if model put 'road_status' in subject
@@ -447,11 +531,23 @@ def resolve_world(st, decisions, assumptions):
                 if pk in pools:
                     pools[pk]["expires_on"] = cf["effective_from"]
 
-    # 10. Staffing, Shifts, Clinicians
+    # 10. Staffing, Shifts, Clinicians (supports live volunteer additions/reductions)
     staff_facts = [f for f in active if f["kind"] == "staff"]
-    volunteers = int(staff_facts[-1]["value"] or 0) if staff_facts else 0
-    hour_cap = float(staff_facts[-1]["count"] or 8.0) if staff_facts else 8.0
-    staff_srcs = [staff_facts[-1]["msg_id"]] if staff_facts else []
+    volunteers = 0
+    hour_cap = 8.0
+    staff_srcs = []
+    for sf_item in staff_facts:
+        dop = sf_item.get("delta_op", "set")
+        sv = int(sf_item["value"] or 0)
+        if dop == "add":
+            volunteers += sv
+        elif dop == "sub":
+            volunteers = max(0, volunteers - sv)
+        else:
+            volunteers = sv
+        if sf_item.get("count"):
+            hour_cap = float(sf_item["count"])
+        staff_srcs.append(sf_item["msg_id"])
 
     shift_facts = [f for f in active if f["kind"] == "shifts"]
     if shift_facts:
