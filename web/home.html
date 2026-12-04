@@ -1,0 +1,570 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Relief Operations Planner — Workspace</title>
+  <link rel="stylesheet" href="dashboard.css" />
+</head>
+<body>
+  <div class="app-shell" id="appShell">
+    <!-- Sleek Collapsible Sidebar (Single Primary Navigation) -->
+    <aside class="sidebar" id="sidebar">
+      <button type="button" class="sidebar-toggle" id="sidebarToggle" aria-label="Toggle sidebar">
+        <svg viewBox="0 0 16 16" fill="none">
+          <path d="M10 3.5L5.5 8L10 12.5" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" />
+        </svg>
+      </button>
+
+      <div class="sidebar-top">
+        <a href="index.html" class="sidebar-brand">
+          <span class="g-logo" aria-hidden="true">
+            <svg viewBox="0 0 24 24" fill="none">
+              <path d="M12 3C12 3 6 10 6 14.5C6 18 8.7 20.5 12 20.5C15.3 20.5 18 18 18 14.5C18 10 12 3 12 3Z" fill="currentColor" />
+            </svg>
+          </span>
+          <span class="sidebar-brand-text">Relief Planner</span>
+        </a>
+
+        <div class="sidebar-section-label">Plan Views</div>
+        <nav class="sidebar-nav" aria-label="Relief workspace views">
+          <button type="button" class="nav-item active" data-view="overview" data-title="Operations Overview">
+            <svg viewBox="0 0 20 20" fill="none"><rect x="3" y="3" width="6" height="6" rx="1.5" stroke="currentColor" stroke-width="1.6"/><rect x="11" y="3" width="6" height="6" rx="1.5" stroke="currentColor" stroke-width="1.6"/><rect x="3" y="11" width="6" height="6" rx="1.5" stroke="currentColor" stroke-width="1.6"/><rect x="11" y="11" width="6" height="6" rx="1.5" stroke="currentColor" stroke-width="1.6"/></svg>
+            <span>Overview</span>
+          </button>
+          <button type="button" class="nav-item" data-view="shelter" data-title="Shelter &amp; Camps">
+            <svg viewBox="0 0 20 20" fill="none"><path d="M2.5 16L10 4L17.5 16H2.5Z" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"/><path d="M10 16V11" stroke="currentColor" stroke-width="1.6"/></svg>
+            <span>Shelter</span>
+          </button>
+          <button type="button" class="nav-item" data-view="food" data-title="Food &amp; Rations">
+            <svg viewBox="0 0 20 20" fill="none"><path d="M3.5 7.5L10 4L16.5 7.5V14.5L10 17.5L3.5 14.5V7.5Z" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"/><path d="M3.5 7.5L10 11L16.5 7.5M10 11V17.5" stroke="currentColor" stroke-width="1.4"/></svg>
+            <span>Food</span>
+          </button>
+          <button type="button" class="nav-item" data-view="transport" data-title="Transport &amp; Fleet">
+            <svg viewBox="0 0 20 20" fill="none"><path d="M2.5 6H12V13.5H2.5V6ZM12 8.5H15.5L17.5 11V13.5H12V8.5Z" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"/><circle cx="6" cy="14.8" r="1.6" stroke="currentColor" stroke-width="1.5"/><circle cx="14.5" cy="14.8" r="1.6" stroke="currentColor" stroke-width="1.5"/></svg>
+            <span>Transport</span>
+          </button>
+          <button type="button" class="nav-item" data-view="medical" data-title="Medical &amp; Cold-Chain">
+            <svg viewBox="0 0 20 20" fill="none"><rect x="3.5" y="3.5" width="13" height="13" rx="3" stroke="currentColor" stroke-width="1.6"/><path d="M10 6.8V13.2M6.8 10H13.2" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg>
+            <span>Medical</span>
+          </button>
+          <button type="button" class="nav-item" data-view="shifts" data-title="Volunteer &amp; Doctor Shifts">
+            <svg viewBox="0 0 20 20" fill="none"><rect x="3" y="4.5" width="14" height="12.5" rx="2" stroke="currentColor" stroke-width="1.6"/><path d="M6.5 2.8V5.5M13.5 2.8V5.5M3 8.5H17" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/></svg>
+            <span>Shifts</span>
+          </button>
+          <button type="button" class="nav-item" data-view="budget" data-title="Restricted Budget Pools">
+            <svg viewBox="0 0 20 20" fill="none"><rect x="3" y="5" width="14" height="10.5" rx="2" stroke="currentColor" stroke-width="1.6"/><path d="M12.5 10.2H17" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg>
+            <span>Budget</span>
+          </button>
+        </nav>
+
+        <div class="sidebar-section-label">Audit &amp; Logs</div>
+        <nav class="sidebar-nav" aria-label="Audit views">
+          <button type="button" class="nav-item" data-view="messages" data-title="Field Messages">
+            <svg viewBox="0 0 20 20" fill="none"><rect x="3" y="4.5" width="14" height="11" rx="2.5" stroke="currentColor" stroke-width="1.6"/><path d="M4.5 6.5L10 10.5L15.5 6.5" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/></svg>
+            <span>Messages</span>
+          </button>
+          <button type="button" class="nav-item" data-view="trace" data-title="Execution Trace &amp; Tokens">
+            <svg viewBox="0 0 20 20" fill="none"><path d="M4 5.5H16M4 10H13M4 14.5H10" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg>
+            <span>Trace</span>
+          </button>
+        </nav>
+      </div>
+
+      <div class="sidebar-bottom">
+        <div class="live-state-card">
+          <div class="source-item"><span class="source-dot source-dot--green"></span><span id="sideChecks">No plan loaded</span></div>
+          <div class="source-item"><span class="source-dot source-dot--aqua"></span><span id="sideFamilies">— families</span></div>
+          <div class="source-item"><span class="source-dot source-dot--amber"></span><span id="sideIssues">0 open issues</span></div>
+        </div>
+        <div class="sidebar-footer">
+          <div class="user-avatar">TK</div>
+          <div class="user-meta">
+            <strong>TekKnights</strong>
+            <span>Flood Relief Core</span>
+          </div>
+        </div>
+      </div>
+    </aside>
+
+    <!-- Main Workspace -->
+    <div class="main-wrap">
+      <!-- Clean Single-Line Executive Header -->
+      <header class="topbar">
+        <div class="topbar-left">
+          <h1 id="pageTitle">Operations Overview</h1>
+          <div class="topbar-meta">
+            <span class="dates-chip" id="opDatesChip">Day 1 – Day 5</span>
+            <span class="status-pill status-pill--empty" id="planStatusPill">No plan</span>
+          </div>
+        </div>
+
+        <div class="topbar-actions">
+          <button type="button" class="pill-btn pill-btn--ghost" id="topSampleBtn" title="Load data/sample_pack.txt">
+            <span>Use sample</span>
+          </button>
+          <label class="pill-btn pill-btn--ghost upload-label" title="Upload message pack (.txt, .pdf, .docx, .csv, .json, .md, .eml)">
+            <svg viewBox="0 0 18 18" fill="none"><path d="M9 12V3.5M9 3.5L6 6.5M9 3.5L12 6.5M3.5 12.5V14C3.5 14.6 3.9 15 4.5 15H13.5C14.1 15 14.5 14.6 14.5 14V12.5" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg>
+            <span>Load pack</span>
+            <input type="file" id="topPackUpload" accept=".txt,.pdf,.docx,.csv,.json,.md,.eml" multiple hidden />
+          </label>
+          <button type="button" class="pill-btn pill-btn--soft" id="downloadBundleBtn" title="Download final_plan.json and full_trace.txt">
+            <svg viewBox="0 0 18 18" fill="none"><path d="M9 3.5V12M9 12L6 9M9 12L12 9M3.5 12.5V14C3.5 14.6 3.9 15 4.5 15H13.5C14.1 15 14.5 14.6 14.5 14V12.5" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg>
+            <span>Download</span>
+          </button>
+          <button type="button" class="pill-btn pill-btn--primary" id="openDrawerBtn">
+            + Add message
+          </button>
+          <button type="button" class="icon-btn" id="themeToggleBtn" title="Toggle Dark/Light Mode" aria-label="Toggle theme">
+            <svg viewBox="0 0 20 20" fill="none"><path d="M15.8 12.6A6.5 6.5 0 0 1 7.4 4.2a6.5 6.5 0 1 0 8.4 8.4Z" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"/></svg>
+          </button>
+        </div>
+      </header>
+
+      <!-- Compact Single-Row Five-Check Verification Strip (Click any pill for "Why?") -->
+      <section class="check-strip" id="fiveCheckBar" hidden aria-label="Five rubric checks">
+        <span class="check-strip__label">Rubric Checks</span>
+        <div class="check-strip__pills" id="fiveCheckList"></div>
+        <span class="check-strip__hint">Click any check for “Why?”</span>
+      </section>
+
+      <!-- Loading / Error / Update Banners -->
+      <div class="loading-bar" id="loadingBar" hidden>
+        <span class="spinner" aria-hidden="true"></span>
+        <span id="loadingText">Reading field messages and running deterministic planners...</span>
+      </div>
+
+      <div class="error-banner" id="errorBanner" hidden>
+        <span class="error-banner__badge">MODEL ERROR</span>
+        <span id="errorBannerText">Reading failed: showing the last valid plan.</span>
+        <button type="button" class="banner-close" id="closeErrorBannerBtn" aria-label="Dismiss">×</button>
+      </div>
+
+      <div class="status-banner" id="statusBanner" hidden>
+        <span class="status-banner__badge" id="statusBadge">ACCEPTED</span>
+        <span class="status-banner__text" id="statusText"></span>
+        <button type="button" class="banner-close" id="closeStatusBannerBtn" aria-label="Dismiss">×</button>
+      </div>
+
+      <!-- EMPTY STATE -->
+      <section class="empty-state card" id="emptyState">
+        <div class="empty-icon" aria-hidden="true">
+          <svg viewBox="0 0 36 36" fill="none">
+            <path d="M18 5C18 5 9 15.2 9 21.8C9 26.8 13 30.8 18 30.8C23 30.8 27 26.8 27 21.8C27 15.2 18 5 18 5Z" stroke="currentColor" stroke-width="2.2" />
+            <path d="M14 21.5L17 24.5L22.5 18.8" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" />
+          </svg>
+        </div>
+        <h2>No plan yet: load a message pack</h2>
+        <p>
+          Upload raw field messages in <strong>TXT, PDF, DOCX, CSV, JSON, MD, or EML</strong>
+          format, or launch the built-in preview pack to generate a validated 5-day relief plan.
+        </p>
+        <div class="empty-actions">
+          <label class="pill-btn pill-btn--primary upload-label">
+            Load files (TXT / PDF / DOCX…)
+            <input type="file" id="emptyPackUpload" accept=".txt,.pdf,.docx,.csv,.json,.md,.eml" multiple hidden />
+          </label>
+          <button type="button" class="pill-btn pill-btn--soft" id="emptyLoadSampleBtn">
+            Use sample pack
+          </button>
+          <button type="button" class="pill-btn pill-btn--ghost" id="simulateErrorBtn">
+            Test error banner
+          </button>
+        </div>
+      </section>
+
+      <!-- WORKSPACE VIEWS -->
+      <div id="workspaceViews" hidden>
+        <!-- VIEW 1: OVERVIEW (Clean 4-KPI Row + Balanced 2-Column Bento) -->
+        <div class="view-panel active" id="view-overview">
+          <div class="kpi-grid kpi-grid--4" id="overviewKpis"></div>
+
+          <div class="overview-bento">
+            <!-- Left: Clean Interactive Six-Area Table -->
+            <section class="card">
+              <div class="card-head">
+                <div>
+                  <h2>Six-Area Operational Plan</h2>
+                  <p class="card-sub" id="overviewMeta"></p>
+                </div>
+                <button type="button" class="link-btn" data-view="trace">View trace ↗</button>
+              </div>
+              <div class="table-wrap">
+                <table class="data-table data-table--comfortable">
+                  <thead>
+                    <tr>
+                      <th>Area</th>
+                      <th>Summary</th>
+                      <th>Status</th>
+                      <th class="col-right">Inspect</th>
+                    </tr>
+                  </thead>
+                  <tbody id="overviewAreasBody"></tbody>
+                </table>
+              </div>
+            </section>
+
+            <!-- Right: Visual Utilization Donut + Open Issues + Collapsible Priority Ladder -->
+            <div class="overview-side">
+              <section class="card">
+                <div class="card-head">
+                  <h2>Capacity &amp; Pool Health</h2>
+                  <button type="button" class="why-icon-btn" data-why="shelter_rule" title="View provenance">?</button>
+                </div>
+                <div class="donut-panel" id="overviewDonutPanel"></div>
+              </section>
+
+              <section class="card">
+                <div class="card-head">
+                  <h2>Open Issues</h2>
+                  <span class="pill-tag pill-tag--amber" id="openIssuesCountBadge">0 open</span>
+                </div>
+                <div id="overviewOpenIssues" class="issue-list"></div>
+                <details class="priority-details">
+                  <summary>Shortage Priority Ladder (5 rules)</summary>
+                  <ol id="overviewPriorityList"></ol>
+                </details>
+              </section>
+            </div>
+          </div>
+        </div>
+
+        <!-- VIEW 2: SHELTER -->
+        <div class="view-panel" id="view-shelter">
+          <div class="kpi-grid kpi-grid--3" id="shelterKpis"></div>
+          <section class="card">
+            <div class="card-head">
+              <div>
+                <h2>Camp Allocations &amp; Separate Women-and-Children Zones</h2>
+                <p class="card-sub">Largest-remainder distribution within capacity; mandatory separate women &amp; children sections.</p>
+              </div>
+              <button type="button" class="why-chip" data-why="shelter_rule">Why?</button>
+            </div>
+            <div class="table-wrap">
+              <table class="data-table data-table--comfortable">
+                <thead>
+                  <tr>
+                    <th>Camp</th>
+                    <th>Capacity</th>
+                    <th>Families</th>
+                    <th>People</th>
+                    <th>General</th>
+                    <th>Women &amp; Children</th>
+                    <th>Utilization</th>
+                    <th>Access</th>
+                  </tr>
+                </thead>
+                <tbody id="shelterTableBody"></tbody>
+              </table>
+            </div>
+          </section>
+        </div>
+
+        <!-- VIEW 3: FOOD -->
+        <div class="view-panel" id="view-food">
+          <div class="kpi-grid kpi-grid--3" id="foodKpis"></div>
+          <div class="two-col-grid">
+            <section class="card">
+              <div class="card-head">
+                <h2>Daily Ration by Camp</h2>
+                <button type="button" class="why-chip" data-why="food_ration">Why?</button>
+              </div>
+              <div class="table-wrap">
+                <table class="data-table data-table--comfortable">
+                  <thead>
+                    <tr>
+                      <th>Camp</th>
+                      <th>Families</th>
+                      <th>Daily (kg/day)</th>
+                      <th>5-Day Total</th>
+                    </tr>
+                  </thead>
+                  <tbody id="foodCampBody"></tbody>
+                </table>
+              </div>
+            </section>
+
+            <section class="card">
+              <div class="card-head">
+                <h2>Price Timeline &amp; Tranche Releases</h2>
+                <button type="button" class="why-chip" data-why="food_price">Why?</button>
+              </div>
+              <div id="foodTimeline" class="timeline-list"></div>
+              <div class="table-wrap" style="margin-top: 16px;">
+                <table class="data-table">
+                  <thead>
+                    <tr>
+                      <th>Date</th>
+                      <th>Rate</th>
+                      <th>Daily Cost</th>
+                      <th>Cumulative</th>
+                      <th>Released</th>
+                    </tr>
+                  </thead>
+                  <tbody id="foodScheduleBody"></tbody>
+                </table>
+              </div>
+            </section>
+          </div>
+        </div>
+
+        <!-- VIEW 4: TRANSPORT -->
+        <div class="view-panel" id="view-transport">
+          <div class="kpi-grid kpi-grid--3" id="transportKpis"></div>
+          <div class="formula-banner" id="trucksFormulaBanner"></div>
+          <div class="two-col-grid">
+            <section class="card">
+              <div class="card-head">
+                <h2>Fleet &amp; Road Access</h2>
+                <button type="button" class="why-chip" data-why="transport_access">Why?</button>
+              </div>
+              <div class="table-wrap">
+                <table class="data-table data-table--comfortable">
+                  <thead>
+                    <tr>
+                      <th>Vehicle</th>
+                      <th>Capacity</th>
+                      <th>Cost / Trip</th>
+                      <th>Attributes</th>
+                      <th>Access</th>
+                    </tr>
+                  </thead>
+                  <tbody id="fleetTableBody"></tbody>
+                </table>
+              </div>
+            </section>
+
+            <section class="card">
+              <div class="card-head">
+                <h2>Dispatch Schedule</h2>
+                <button type="button" class="why-chip" data-why="transport_trips">Why?</button>
+              </div>
+              <div id="dispatchList" class="dispatch-list"></div>
+            </section>
+          </div>
+        </div>
+
+        <!-- VIEW 5: MEDICAL -->
+        <div class="view-panel" id="view-medical">
+          <div class="kpi-grid kpi-grid--3" id="medicalKpis"></div>
+          <div class="two-col-grid">
+            <section class="card">
+              <div class="card-head">
+                <h2>Supplies &amp; Cold-Chain</h2>
+                <button type="button" class="why-chip" data-why="medical_coldchain">Why?</button>
+              </div>
+              <div id="medicalSuppliesList" class="detail-stack"></div>
+            </section>
+
+            <section class="card">
+              <div class="card-head">
+                <h2>Doctor Schedule &amp; Escalations</h2>
+                <button type="button" class="why-chip" data-why="doctor_window">Why?</button>
+              </div>
+              <div id="medicalDoctorBox" class="detail-stack"></div>
+              <div id="medicalIssuesBox" class="issue-list" style="margin-top: 14px;"></div>
+            </section>
+          </div>
+        </div>
+
+        <!-- VIEW 6: SHIFTS -->
+        <div class="view-panel" id="view-shifts">
+          <div class="kpi-grid kpi-grid--3" id="shiftsKpis"></div>
+          <section class="card">
+            <div class="card-head">
+              <h2>Shift Grid (Day × Camp × Shift)</h2>
+              <button type="button" class="why-chip" data-why="shifts_rule">Why?</button>
+            </div>
+            <div class="table-wrap">
+              <table class="data-table data-table--comfortable">
+                <thead>
+                  <tr>
+                    <th>Day</th>
+                    <th>Camp</th>
+                    <th>Shift Windows</th>
+                    <th>Volunteers</th>
+                    <th>Doctor Hours</th>
+                    <th>Status</th>
+                  </tr>
+                </thead>
+                <tbody id="shiftsTableBody"></tbody>
+              </table>
+            </div>
+          </section>
+        </div>
+
+        <!-- VIEW 7: BUDGET -->
+        <div class="view-panel" id="view-budget">
+          <div class="kpi-grid kpi-grid--3" id="budgetKpis"></div>
+          <div class="pool-cards-grid" id="budgetPoolsGrid"></div>
+        </div>
+
+        <!-- VIEW 8: MESSAGES -->
+        <div class="view-panel" id="view-messages">
+          <section class="card">
+            <div class="card-head">
+              <h2>Field Messages &amp; Resolution Status</h2>
+              <div class="filter-pills" id="messageFilters">
+                <button type="button" class="filter-pill active" data-filter="ALL">All</button>
+                <button type="button" class="filter-pill" data-filter="USED">Used</button>
+                <button type="button" class="filter-pill" data-filter="STALE">Stale</button>
+                <button type="button" class="filter-pill" data-filter="CONFLICT_RESOLVED">Conflict resolved</button>
+                <button type="button" class="filter-pill" data-filter="REJECTED">Rejected</button>
+                <button type="button" class="filter-pill" data-filter="IGNORED">Ignored</button>
+              </div>
+            </div>
+            <div class="msg-list" id="messagesList"></div>
+          </section>
+        </div>
+
+        <!-- VIEW 9: TRACE -->
+        <div class="view-panel" id="view-trace">
+          <section class="card">
+            <div class="card-head">
+              <h2>Execution Trace &amp; Token Accounting</h2>
+              <div class="filter-pills" id="traceSubTabs">
+                <button type="button" class="filter-pill active" data-tracetab="calls">Model Calls</button>
+                <button type="button" class="filter-pill" data-tracetab="decisions">Decision Log (Code)</button>
+                <button type="button" class="filter-pill" data-tracetab="assumptions">Priorities &amp; Assumptions</button>
+              </div>
+            </div>
+
+            <div class="trace-pane active" id="tracePane-calls">
+              <div class="table-wrap">
+                <table class="data-table data-table--comfortable">
+                  <thead>
+                    <tr>
+                      <th>#</th>
+                      <th>Model</th>
+                      <th>Area Tag</th>
+                      <th>Input</th>
+                      <th>Output</th>
+                      <th>Total</th>
+                      <th>Payload</th>
+                    </tr>
+                  </thead>
+                  <tbody id="traceCallsBody"></tbody>
+                </table>
+              </div>
+            </div>
+
+            <div class="trace-pane" id="tracePane-decisions">
+              <p class="card-sub" style="margin-bottom: 14px;">Pure code decisions (0 model calls). Never numbered as LLM calls.</p>
+              <div class="table-wrap">
+                <table class="data-table data-table--comfortable">
+                  <thead>
+                    <tr>
+                      <th>Decision</th>
+                      <th>Computed Value</th>
+                      <th>Source Messages</th>
+                      <th>Rule ID</th>
+                    </tr>
+                  </thead>
+                  <tbody id="traceDecisionsBody"></tbody>
+                </table>
+              </div>
+            </div>
+
+            <div class="trace-pane" id="tracePane-assumptions">
+              <div id="traceAssumptionsList" class="detail-stack"></div>
+            </div>
+
+            <div class="trace-totals-footer" id="traceTotalsFooter"></div>
+          </section>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- SLIDE-OVER DRAWER: ADD NEW MESSAGE -->
+  <div class="drawer-backdrop" id="drawerBackdrop" hidden>
+    <aside class="drawer" role="dialog" aria-modal="true" aria-labelledby="drawerTitle">
+      <div class="drawer-head">
+        <div>
+          <h2 id="drawerTitle">Add New Field Message</h2>
+          <p>1 reader call → shadow copy → surgical recompute → C1–C5 validation.</p>
+        </div>
+        <button type="button" class="banner-close" id="closeDrawerBtn" aria-label="Close drawer">×</button>
+      </div>
+
+      <div class="drawer-body">
+        <!-- Drag-and-Drop Multi-Format Upload Zone -->
+        <div class="drop-zone" id="drawerDropZone">
+          <div class="drop-zone__icon" aria-hidden="true">
+            <svg viewBox="0 0 24 24" fill="none"><path d="M12 15V5M12 5L8 9M12 5L16 9M4 16V18C4 19.1 4.9 20 6 20H18C19.1 20 20 19.1 20 18V16" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>
+          </div>
+          <div class="drop-zone__text">
+            <strong>Drop message files here</strong> or
+            <label class="drop-zone__browse">
+              browse files
+              <input type="file" id="drawerFileUpload" accept=".txt,.pdf,.docx,.csv,.json,.md,.eml" multiple hidden />
+            </label>
+          </div>
+          <div class="format-badges">
+            <span>TXT</span><span>PDF</span><span>DOCX</span><span>CSV</span><span>JSON</span><span>MD</span><span>EML</span>
+          </div>
+          <div class="drop-zone__status" id="drawerFileStatus" hidden></div>
+        </div>
+
+        <label class="field-label" for="newMsgInput" style="margin-top: 14px;">Message text (editable before update)</label>
+        <textarea
+          id="newMsgInput"
+          class="msg-textarea"
+          rows="5"
+          placeholder="Paste an incoming update or upload TXT, PDF, DOCX, CSV, JSON, MD, or EML above..."
+        ></textarea>
+
+        <div class="quick-tests">
+          <span class="quick-tests__label">Quick test scenarios</span>
+          <div class="quick-tests__btns">
+            <button type="button" class="pill-btn pill-btn--soft btn-sm" id="quickPriceUpdateBtn">
+              Supplier rate update (Valid)
+            </button>
+            <button type="button" class="pill-btn pill-btn--danger btn-sm" id="quickOverloadBtn">
+              Month of rations in 1 truck (Reject)
+            </button>
+            <button type="button" class="pill-btn pill-btn--danger btn-sm" id="quickCrossPoolBtn">
+              Move medical pool to food (Reject)
+            </button>
+          </div>
+        </div>
+
+        <div class="drawer-actions">
+          <button type="button" class="pill-btn pill-btn--ghost" id="clearDrawerMsgBtn">
+            Clear
+          </button>
+          <button type="button" class="pill-btn pill-btn--primary" id="updatePlanBtn">
+            Update plan
+          </button>
+        </div>
+
+        <div class="update-result-box" id="updateResultBox" hidden>
+          <div class="update-result-head">
+            <span class="pill-tag" id="updateResultBadge">ACCEPTED</span>
+            <span class="muted-meta" id="updateTokensLabel"></span>
+          </div>
+          <p id="updateResultSummary" class="update-result-summary"></p>
+          <div class="diff-chips" id="updateDiffChips"></div>
+          <div class="recompute-meta" id="updateRecomputeMeta"></div>
+        </div>
+      </div>
+    </aside>
+  </div>
+
+  <!-- PROVENANCE ("WHY?") POPOVER MODAL -->
+  <div class="popover-backdrop" id="whyModal" hidden>
+    <div class="popover-card" role="dialog" aria-modal="true" aria-labelledby="whyTitle">
+      <div class="popover-head">
+        <span class="pill-tag pill-tag--green" id="whyRuleBadge">R-01</span>
+        <h3 id="whyTitle">Decision Provenance</h3>
+        <button type="button" class="banner-close" id="closeWhyBtn" aria-label="Close">×</button>
+      </div>
+      <p id="whyExplanation" class="why-explanation"></p>
+      <div class="why-sources" id="whySources"></div>
+    </div>
+  </div>
+
+  <script src="file-parser.js"></script>
+  <script src="dashboard.js"></script>
+</body>
+</html>

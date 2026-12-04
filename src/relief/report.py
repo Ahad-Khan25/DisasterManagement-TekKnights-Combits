@@ -226,20 +226,25 @@ def build_ui_payload(st, include_health=False):
     }
 
 
-def _inline_web_bundle(folder, payload_json=None):
-    idx_path = os.path.join(folder, "index.html")
-    if not os.path.exists(idx_path):
+def _inline_html_page(folder, html_name, css_name, js_names, payload_json=None):
+    html_path = os.path.join(folder, html_name)
+    if not os.path.exists(html_path):
         return None
-    h = open(idx_path, encoding="utf-8").read()
-    css_p = os.path.join(folder, "styles.css")
-    js_p = os.path.join(folder, "app.js")
+    h = open(html_path, encoding="utf-8").read()
+    css_p = os.path.join(folder, css_name)
     if os.path.exists(css_p):
         css = open(css_p, encoding="utf-8").read()
-        h = re.sub(r'<link[^>]+href="styles\.css"[^>]*/?>', lambda _: f"<style>\n{css}\n</style>", h)
-    if os.path.exists(js_p):
-        js = open(js_p, encoding="utf-8").read()
-        boot = f"<script>window.__RELIEF_DATA__ = {payload_json};</script>\n" if payload_json else ""
-        h = re.sub(r'<script[^>]+src="app\.js"[^>]*></script>', lambda _: f"{boot}<script>\n{js}\n</script>", h)
+        h = re.sub(rf'<link[^>]+href="{re.escape(css_name)}"[^>]*/?>', lambda _: f"<style>\n{css}\n</style>", h)
+    injected_boot = False
+    for jn in js_names:
+        jp = os.path.join(folder, jn)
+        if os.path.exists(jp):
+            js = open(jp, encoding="utf-8").read()
+            boot = ""
+            if payload_json and not injected_boot:
+                boot = f"<script>window.__RELIEF_DATA__ = {payload_json};</script>\n"
+                injected_boot = True
+            h = re.sub(rf'<script[^>]+src="{re.escape(jn)}"[^>]*></script>', lambda _: f"{boot}<script>\n{js}\n</script>", h)
     return h
 
 
@@ -257,13 +262,13 @@ def render_all(st, print_stdout=True):
         json.dump(payload, f, indent=2, ensure_ascii=False)
 
     payload_str = json.dumps(payload, ensure_ascii=False)
-    landing_html = _inline_web_bundle("web/landing", payload_str)
-    app_html = _inline_web_bundle("web/app", payload_str)
+    landing_html = _inline_html_page("web", "index.html", "styles.css", ["file-parser.js", "app.js"], payload_str)
+    dash_html = _inline_html_page("web", "home.html", "dashboard.css", ["file-parser.js", "dashboard.js"], payload_str)
     if landing_html:
         open("out/index.html", "w", encoding="utf-8").write(landing_html)
-    if app_html:
-        open("out/app.html", "w", encoding="utf-8").write(app_html)
-        open("out/report.html", "w", encoding="utf-8").write(app_html)
+    if dash_html:
+        open("out/home.html", "w", encoding="utf-8").write(dash_html)
+        open("out/report.html", "w", encoding="utf-8").write(dash_html)
     else:
         open("out/report.html", "w", encoding="utf-8").write(f"<!doctype html><meta charset=utf-8><pre>{html.escape(combined_txt)}</pre>")
 

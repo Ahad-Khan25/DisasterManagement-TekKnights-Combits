@@ -3,11 +3,25 @@ import base64, http.server, json, os, shutil, tempfile
 from src.core import llm, orchestrator, state
 from src.relief import report
 
+STATIC_FILES = {
+    "/": ("web/index.html", "text/html; charset=utf-8"),
+    "/index.html": ("web/index.html", "text/html; charset=utf-8"),
+    "/home.html": ("web/home.html", "text/html; charset=utf-8"),
+    "/app.html": ("web/home.html", "text/html; charset=utf-8"),
+    "/report.html": ("web/home.html", "text/html; charset=utf-8"),
+    "/styles.css": ("web/styles.css", "text/css; charset=utf-8"),
+    "/dashboard.css": ("web/dashboard.css", "text/css; charset=utf-8"),
+    "/app.js": ("web/app.js", "application/javascript; charset=utf-8"),
+    "/dashboard.js": ("web/dashboard.js", "application/javascript; charset=utf-8"),
+    "/file-parser.js": ("web/file-parser.js", "application/javascript; charset=utf-8"),
+}
+
 
 class ReliefHTTPHandler(http.server.BaseHTTPRequestHandler):
     def _send(self, code, body, ctype="text/html; charset=utf-8", headers=None):
         self.send_response(code)
         self.send_header("Content-Type", ctype)
+        self.send_header("Cache-Control", "no-store")
         for k, v in (headers or {}).items():
             self.send_header(k, v)
         self.end_headers()
@@ -31,12 +45,13 @@ class ReliefHTTPHandler(http.server.BaseHTTPRequestHandler):
                     200,
                     open("out/full_trace.txt", "rb").read(),
                     "text/plain; charset=utf-8",
-                    {"Content-Disposition": 'attachment; filename="relief_plan_and_full_trace.txt"'},
+                    {"Content-Disposition": 'attachment; filename="full_trace.txt"'},
                 )
-        st = state.load_state()
-        payload_str = json.dumps(report.build_ui_payload(st, include_health=True))
-        page = report._inline_web_bundle("web/app", payload_str) or "<h1>Relief Operations Planner</h1>"
-        return self._send(200, page)
+        if p in STATIC_FILES:
+            fpath, ctype = STATIC_FILES[p]
+            if os.path.exists(fpath):
+                return self._send(200, open(fpath, "rb").read(), ctype)
+        return self._send(404, "Not found", "text/plain; charset=utf-8")
 
     def do_POST(self):
         p = self.path.split("?")[0]
@@ -55,6 +70,8 @@ class ReliefHTTPHandler(http.server.BaseHTTPRequestHandler):
             return self._send(200, json.dumps(report.build_ui_payload(st, include_health=True)), "application/json")
 
         if p == "/api/upload" and payload.get("data_b64"):
+            if payload.get("reset"):
+                shutil.rmtree(".state", ignore_errors=True)
             ext = os.path.splitext(payload.get("filename") or "pack.txt")[1].lower() or ".txt"
             with tempfile.NamedTemporaryFile("wb", suffix=ext, delete=False) as tf:
                 tf.write(base64.b64decode(payload["data_b64"]))
@@ -69,6 +86,8 @@ class ReliefHTTPHandler(http.server.BaseHTTPRequestHandler):
         if p == "/api/run":
             txt = (payload.get("text") or "").strip()
             if txt:
+                if payload.get("reset"):
+                    shutil.rmtree(".state", ignore_errors=True)
                 with tempfile.NamedTemporaryFile("w", suffix=".txt", delete=False, encoding="utf-8") as tf:
                     tf.write(txt)
                     tmp = tf.name

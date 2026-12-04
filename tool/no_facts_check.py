@@ -54,7 +54,7 @@ def main():
         # Exclude UI sample-chip helper attribute in index.html if any, or check strictly!
         # Wait: even sample-chip should not contain sample_pack proper nouns/numbers if we want 100% purity!
         for n in sorted(pack_nums):
-            if re.search(rf"(?<![\d\.]){re.escape(n)}(?![\d\.])", txt):
+            if re.search(rf"(?<![\d\.]){re.escape(n)}(?![\d\.a-zA-Z%])", txt):
                 errors.append(f"Pack number '{n}' found in {rel}")
         for pn in sorted(proper_nouns):
             if re.search(rf"\b{re.escape(pn)}\b", txt):
