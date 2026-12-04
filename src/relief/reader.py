@@ -20,8 +20,19 @@ def _coerce_json_str(raw_text):
     s = re.sub(r'\}\s*,\s*"k"\s*:', '},{"k":', s)
     s = re.sub(r'\}\s*\}\s*,\s*\{\s*"k"\s*:', '},{"k":', s)
     s = re.sub(r'\}\s*\}\s*,\s*\{\s*"id"\s*:', '},{"id":', s)
-    s = re.sub(r'\}\s*\}\s*\]\s*\}', '}]}', s)
-    s = re.sub(r'("sc"\s*:\s*"[^"]*"|"v"\s*:\s*[\d\.]+|"ef"\s*:\s*"[^"]*")\s*\}\s*\}\s*\]', r'\1}]', s)
+    # Iteratively repair single-char extra '}' or missing ',' reported by json.loads
+    for _ in range(6):
+        try:
+            json.loads(s)
+            return s
+        except json.JSONDecodeError as e:
+            p = e.pos
+            if "Expecting ',' delimiter" in e.msg and p < len(s) and s[p] == "}":
+                s = s[:p] + s[p + 1:]
+            elif "Expecting property name" in e.msg and p < len(s) and s[p] == "}":
+                s = s[:p - 1] + s[p:]
+            else:
+                break
     return s
 
 

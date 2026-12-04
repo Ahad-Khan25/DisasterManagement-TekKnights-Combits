@@ -24,7 +24,8 @@ def empty_state():
 def load_state():
     if os.path.exists(STATE_FILE):
         try:
-            return json.load(open(STATE_FILE, encoding="utf-8"))
+            with open(STATE_FILE, encoding="utf-8") as f:
+                return json.load(f)
         except Exception:
             pass
     return empty_state()

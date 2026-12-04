@@ -288,16 +288,23 @@ def resolve_world(st, decisions, assumptions):
             )
             prices_by_item.setdefault(item, []).append(pf)
 
+    known_msg_dates = sorted(m["date"] for m in st["messages"] if m.get("date"))
+    latest_known_msg_date = known_msg_dates[-1] if known_msg_dates else op_dates[0]
+
     price_timeline = {}
     for item, plist in prices_by_item.items():
-        plist_sorted = sorted(plist, key=lambda x: (x["effective_from"] or x["msg_date"] or "00-00", x["fact_id"]))
-        # Determine which price is active on each op_date
+        def _price_sort_key(x):
+            d_eff = x["effective_from"] or x["msg_date"] or latest_known_msg_date
+            return (d_eff, x["fact_id"])
+
+        plist_sorted = sorted(plist, key=_price_sort_key)
         used_fids = set()
         per_date = {}
         for d in op_dates:
-            applicable = [p for p in plist_sorted if (p["effective_from"] or p["msg_date"] or "00-00") <= d]
+            applicable = [p for p in plist_sorted if (p["effective_from"] or p["msg_date"] or latest_known_msg_date) <= d]
             chosen_p = applicable[-1] if applicable else plist_sorted[-1]
-            per_date[d] = {"price": float(chosen_p["value"]), "msg_id": chosen_p["msg_id"], "effective_from": chosen_p["effective_from"] or chosen_p["msg_date"], "unit": chosen_p["unit"]}
+            eff_lbl = chosen_p["effective_from"] or chosen_p["msg_date"] or latest_known_msg_date
+            per_date[d] = {"price": float(chosen_p["value"]), "msg_id": chosen_p["msg_id"], "effective_from": eff_lbl, "unit": chosen_p["unit"]}
             used_fids.add(chosen_p["fact_id"])
         for p in plist_sorted:
             if p["fact_id"] not in used_fids and p is not plist_sorted[-1]:
