@@ -679,6 +679,7 @@
       emptyEl.hidden = false;
       viewsEl.hidden = true;
       checkBar.hidden = true;
+      window.ReliefI18n?.apply();
       return;
     }
 
@@ -1073,6 +1074,7 @@
 
     renderMessages();
     renderTrace(plan);
+    window.ReliefI18n?.apply();
   }
 
   function renderMessages() {

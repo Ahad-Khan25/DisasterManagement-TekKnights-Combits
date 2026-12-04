@@ -10,9 +10,9 @@ def _detect_delta_op(src_seg, kind, raw_v):
     if kind not in ("pop", "camp", "staff", "vehicle", "pool", "tranche", "price", "rate", "horizon"):
         return "set"
     low = (src_seg or "").lower()
-    if re.search(r"\b(fewer|less|minus|decreased?\s+by|reduced?\s+by|down\s+by|returned\s+home|departed|removed?|kam)\b", low):
+    if re.search(r"\b(fewer|less|minus|decreased?\s+by|reduced?\s+by|down\s+by|returned\s+home|departed|removed?|kam)\b", low) or "کم" in low:
         return "sub"
-    if re.search(r"\b(additional|more|extra|another|added|adding|add|plus|increased?\s+by|up\s+by|joined|top[- ]?up|supplement\w*|extend\w*|mazeed)\b", low) or re.search(r"\b(?:aur\s+\d+|\d+\s+aur)\b", low):
+    if re.search(r"\b(additional|more|extra|another|added|adding|add|plus|increased?\s+by|up\s+by|joined|top[- ]?up|supplement\w*|extend\w*|mazeed)\b", low) or re.search(r"\b(?:aur\s+\d+|\d+\s+aur)\b", low) or any(u in low for u in ("مزید", "اور", "اضافی")):
         if re.search(r"\b(new\s+camp|new\s+relief\s+camp|open\s+a?\s*new\s+camp)\b", low) and kind == "camp":
             return "set"
         return "add"

@@ -287,19 +287,19 @@ def extract_segments_to_json(segments):
             nums = [n for n in nums if n is not None]
             if nums:
                 n0 = nums[0]
-                if any(w in low for w in ("family", "families", "khandaan", "household")):
+                if any(w in low for w in ("family", "families", "khandaan", "household", "خاندان")):
                     facts.append({"k": "pop", "s": "displaced_families", "v": n0, "u": "families"})
-                elif any(w in low for w in ("people", "person", "displaced", "refugee", "victim", "log", "individual")):
+                elif any(w in low for w in ("people", "person", "displaced", "refugee", "victim", "log", "individual", "افراد", "لوگ")):
                     facts.append({"k": "pop", "s": "displaced_people", "v": n0, "u": "people"})
-                elif any(w in low for w in ("camp", "shelter", "hall", "school", "tent", "capacity")):
+                elif any(w in low for w in ("camp", "shelter", "hall", "school", "tent", "capacity", "کیمپ", "پناہ")):
                     facts.append({"k": "camp", "s": "relief_camp", "v": n0, "u": "people"})
-                elif any(w in low for w in ("volunteer", "staff", "worker", "helper")):
+                elif any(w in low for w in ("volunteer", "staff", "worker", "helper", "رضاکار")):
                     facts.append({"k": "staff", "s": "volunteers", "v": n0, "u": "people"})
-                elif any(w in low for w in ("medicine", "medical")) and n0 < 5000:
+                elif any(w in low for w in ("medicine", "medical", "ادویات", "دوا")) and n0 < 5000:
                     facts.append({"k": "price", "s": "medicine_pack", "v": n0, "u": "person"})
-                elif "bedding" in low and n0 < 20000:
+                elif ("bedding" in low or "بستر" in low) and n0 < 20000:
                     facts.append({"k": "price", "s": "bedding_kit", "v": n0, "u": "family"})
-                elif any(w in low for w in ("ration", "food", "grain", "flour", "atta", "rice")) and n0 >= 20 and n0 < 5000:
+                elif any(w in low for w in ("ration", "food", "grain", "flour", "atta", "rice", "راشن", "خوراک")) and n0 >= 20 and n0 < 5000:
                     facts.append({"k": "price", "s": "ration", "v": n0, "u": "kg"})
                 elif any(w in low for w in ("ration", "kg")) and n0 < 20:
                     facts.append({"k": "rate", "s": "ration_kg_per_family_day", "v": n0, "u": "kg"})

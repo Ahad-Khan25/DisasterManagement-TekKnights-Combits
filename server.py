@@ -14,6 +14,7 @@ STATIC_FILES = {
     "/app.js": ("web/app.js", "application/javascript; charset=utf-8"),
     "/dashboard.js": ("web/dashboard.js", "application/javascript; charset=utf-8"),
     "/file-parser.js": ("web/file-parser.js", "application/javascript; charset=utf-8"),
+    "/i18n.js": ("web/i18n.js", "application/javascript; charset=utf-8"),
 }
 
 

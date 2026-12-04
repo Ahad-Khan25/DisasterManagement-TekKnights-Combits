@@ -266,8 +266,8 @@ def render_all(st, print_stdout=True):
         json.dump(payload, f, indent=2, ensure_ascii=False)
 
     payload_str = json.dumps(payload, ensure_ascii=False)
-    landing_html = _inline_html_page("web", "index.html", "styles.css", ["file-parser.js", "app.js"], payload_str)
-    dash_html = _inline_html_page("web", "home.html", "dashboard.css", ["file-parser.js", "dashboard.js"], payload_str)
+    landing_html = _inline_html_page("web", "index.html", "styles.css", ["file-parser.js", "i18n.js", "app.js"], payload_str)
+    dash_html = _inline_html_page("web", "home.html", "dashboard.css", ["file-parser.js", "i18n.js", "dashboard.js"], payload_str)
     if landing_html:
         open("out/index.html", "w", encoding="utf-8").write(landing_html)
     if dash_html:
