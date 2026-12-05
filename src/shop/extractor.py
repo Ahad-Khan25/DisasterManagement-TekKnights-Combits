@@ -108,7 +108,7 @@ def extract_order_or_intent(conn, phone, raw_text, base_confidence=0.95):
     active_ord = None
     norm_p = db.normalize_phone(phone)
     row_act = conn.execute(
-        "SELECT * FROM orders WHERE phone = ? AND status IN ('needs_clarification', 'confirmed', 'packed') ORDER BY updated_at DESC LIMIT 1",
+        "SELECT * FROM orders WHERE phone = ? AND status IN ('needs_clarification', 'confirmed', 'packed') ORDER BY updated_at DESC, rowid DESC LIMIT 1",
         (norm_p,),
     ).fetchone()
     if row_act:

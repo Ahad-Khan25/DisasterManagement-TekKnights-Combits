@@ -51,7 +51,7 @@ def get_active_editable_order(conn, phone):
     row = conn.execute(
         """SELECT * FROM orders
            WHERE phone = ? AND status IN ('new', 'needs_clarification', 'confirmed', 'packed')
-           ORDER BY updated_at DESC LIMIT 1""",
+           ORDER BY updated_at DESC, rowid DESC LIMIT 1""",
         (norm_p,),
     ).fetchone()
     return dict(row) if row else None
@@ -373,7 +373,7 @@ def create_or_draft_order(conn, phone, extracted_items, raw_text="", payment_mod
 
 
 def resolve_pending_clarification(conn, order_id, accepted=True):
-    """Accept or decline the pending question on a `needs_clarification` order (e.g. accepting substitute Tarang or suggested 5 kg)."""
+    """Accept or decline the pending question on a `needs_clarification` order (e.g. accepting an in-stock substitute or suggested qty)."""
     bundle = get_order_with_lines(conn, order_id)
     if not bundle:
         return None

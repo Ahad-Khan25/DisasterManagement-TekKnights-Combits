@@ -58,7 +58,7 @@ def match_item_to_sku(conn, phone, raw_item, raw_brand="", catalog_rows=None):
         best_comb_fz = max((fuzz.WRatio(combined, s) for s in cand_strings if s), default=0.0)
         fuzzy_score = max(best_item_fz, best_comb_fz)
 
-        # Explicit brand match check (e.g. "olpers", "basmati", "sella", "tarang")
+        # Explicit brand match check against catalog brand and aliases
         brand_hit = False
         if query_brand and (
             fuzz.partial_ratio(query_brand, name_low) >= 85
