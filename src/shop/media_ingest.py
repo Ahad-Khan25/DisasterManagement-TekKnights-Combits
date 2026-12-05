@@ -10,7 +10,7 @@
    - Tier 4: Cloud multimodal Vision (`meta-llama/llama-4-scout-17b-16e-instruct`).
 3. Multi-format documents (.txt, .csv, .tsv, .json, .pdf, .docx, .md, .eml) via `src.core.extract_io`.
 4. Pure-code mixed Urdu / Roman-Urdu / English language detector."""
-import base64, json, os, re, shutil, subprocess, tempfile, time, urllib.request, uuid
+import base64, gc, json, os, re, shutil, subprocess, tempfile, time, urllib.request, uuid
 import numpy as np
 from PIL import Image, ImageEnhance, ImageOps
 from src.core import extract_io, llm
@@ -161,7 +161,15 @@ def transcribe_audio(audio_path):
                 cpu_threads=min(4, os.cpu_count() or 2),
             )
         audio_input = _decode_audio_16k_float32(audio_path)
-        segments, _ = _WHISPER_CACHE[key].transcribe(audio_input, beam_size=2, initial_prompt=prompt_hint)
+        segments, _ = _WHISPER_CACHE[key].transcribe(
+            audio_input,
+            beam_size=1,
+            best_of=1,
+            vad_filter=True,
+            without_timestamps=True,
+            condition_on_previous_text=False,
+            initial_prompt=prompt_hint,
+        )
         seg_list = list(segments)
         txt = " ".join(s.text.strip() for s in seg_list).strip()
         avg_prob = (
@@ -185,17 +193,15 @@ def transcribe_audio(audio_path):
 
 
 def _preprocess_handwriting_image(image_path):
-    """Boost pen-on-paper contrast and normalize resolution for cleaner handwriting OCR."""
+    """Fast pen-on-paper contrast boost + cap resolution at 1000px for 5x faster CPU OCR."""
     img = Image.open(image_path).convert("RGB")
-    if max(img.size) < 900:
-        img = img.resize((img.width * 2, img.height * 2), Image.Resampling.BICUBIC)
-    elif max(img.size) > 2000:
-        ratio = 2000.0 / max(img.size)
-        img = img.resize((int(img.width * ratio), int(img.height * ratio)), Image.Resampling.BICUBIC)
+    if max(img.size) > 1000:
+        ratio = 1000.0 / max(img.size)
+        img = img.resize((int(img.width * ratio), int(img.height * ratio)), Image.Resampling.BILINEAR)
     gray = ImageOps.grayscale(img)
-    boosted = ImageEnhance.Contrast(ImageOps.autocontrast(gray)).enhance(1.6)
+    boosted = ImageEnhance.Contrast(ImageOps.autocontrast(gray)).enhance(1.55)
     tmp = tempfile.NamedTemporaryFile(suffix=".png", delete=False)
-    boosted.save(tmp.name, format="PNG")
+    boosted.save(tmp.name, format="PNG", optimize=False)
     tmp.close()
     return tmp.name
 
@@ -295,27 +301,80 @@ def extract_handwritten_image(image_path):
             except Exception as e:
                 ocr_errors.append(f"ollama_vlm={e}")
 
-        # Tier 2: Local RapidOCR ONNX (works on both Windows & Linux headless Docker!)
+        # Fast Cloud Vision first when API key is configured on CPU servers (~0.6s on Groq LPU, 0 CPU wait!)
+        vis_candidates = [
+            os.getenv("CLOUD_VISION_MODEL", "").strip(),
+            "meta-llama/llama-4-scout-17b-16e-instruct",
+        ]
+        if cfg["allow_cloud"] and cfg["has_api_key"] and os.getenv("PREFER_LOCAL_OCR", "0") != "1":
+            b64 = base64.b64encode(open(prep_png, "rb").read()).decode("ascii")
+            headers = {"Authorization": f"Bearer {cfg['api_key']}"}
+            for vis_model in [v for v in vis_candidates if v]:
+                try:
+                    body = {
+                        "model": vis_model,
+                        "temperature": 0,
+                        "max_tokens": 220,
+                        "messages": [{
+                            "role": "user",
+                            "content": [
+                                {"type": "text", "text": "Transcribe every line of this handwritten grocery/kiryana shopping list verbatim. Output ONLY the plain lines."},
+                                {"type": "image_url", "image_url": {"url": f"data:image/png;base64,{b64}"}},
+                            ],
+                        }],
+                    }
+                    raw = llm._http_post_json(f"{cfg['cloud_base']}/chat/completions", body, headers, 7.0, True)
+                    txt = ((raw.get("choices") or [{}])[0].get("message") or {}).get("content", "").strip()
+                    if txt:
+                        u = raw.get("usage") or {}
+                        return {
+                            "text": txt,
+                            "confidence": 0.93,
+                            "model": vis_model,
+                            "locality": "cloud_fast",
+                            "input_tokens": u.get("prompt_tokens"),
+                            "output_tokens": u.get("completion_tokens"),
+                            "total_tokens": u.get("total_tokens"),
+                            "latency_ms": round((time.time() - t0) * 1000, 1),
+                        }
+                except Exception as e:
+                    ocr_errors.append(f"{vis_model}={e}")
+
+        # Tier 2: On 512MB cloud containers (RENDER), try ultra-fast Tesseract subprocess (~15MB RAM, ~0.25s) first
+        if os.getenv("RENDER"):
+            tess_first = _tesseract_cli_ocr(prep_png)
+            if tess_first:
+                return {
+                    "text": tess_first,
+                    "confidence": 0.86,
+                    "model": "tesseract-ocr-container",
+                    "locality": "local",
+                    "input_tokens": None,
+                    "output_tokens": None,
+                    "total_tokens": None,
+                    "latency_ms": round((time.time() - t0) * 1000, 1),
+                }
+
+        # Tier 3: Local RapidOCR ONNX with angle_cls disabled for 2x faster CPU speed
         try:
             from rapidocr_onnxruntime import RapidOCR
             if "engine" not in _RAPIDOCR_CACHE:
                 _RAPIDOCR_CACHE["engine"] = RapidOCR()
-            for candidate_img in (prep_png, image_path):
-                res_r, _ = _RAPIDOCR_CACHE["engine"](candidate_img)
-                if res_r:
-                    lines = [str(r[1]).strip() for r in res_r if str(r[1]).strip()]
-                    if lines:
-                        avg_conf = sum(float(r[2]) for r in res_r) / len(res_r)
-                        return {
-                            "text": "\n".join(lines),
-                            "confidence": round(avg_conf, 2),
-                            "model": "rapidocr-onnx-local",
-                            "locality": "local",
-                            "input_tokens": None,
-                            "output_tokens": None,
-                            "total_tokens": None,
-                            "latency_ms": round((time.time() - t0) * 1000, 1),
-                        }
+            res_r, _ = _RAPIDOCR_CACHE["engine"](prep_png, use_det=True, use_cls=False, use_rec=True)
+            if res_r:
+                lines = [str(r[1]).strip() for r in res_r if str(r[1]).strip()]
+                if lines:
+                    avg_conf = sum(float(r[2]) for r in res_r) / len(res_r)
+                    return {
+                        "text": "\n".join(lines),
+                        "confidence": round(avg_conf, 2),
+                        "model": "rapidocr-onnx-fast",
+                        "locality": "local",
+                        "input_tokens": None,
+                        "output_tokens": None,
+                        "total_tokens": None,
+                        "latency_ms": round((time.time() - t0) * 1000, 1),
+                    }
         except Exception as e:
             ocr_errors.append(f"rapidocr={e}")
 

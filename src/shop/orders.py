@@ -312,6 +312,15 @@ def create_or_draft_order(conn, phone, extracted_items, raw_text="", payment_mod
             "requires_owner_queue": True,
         })
 
+    if not draft_lines and not issues:
+        heard = (raw_text or "").strip()
+        msg = (
+            f"Read from your message: \"{heard[:120]}\" — could not match catalog items/quantities yet. Please specify items & quantities (e.g. '2 kg chawal, 1 dozen anday')."
+            if heard
+            else "No speech or text was detected in that recording/photo. Please speak clearly or upload a clearer photo of the shopping list."
+        )
+        return {"status": "needs_clarification", "reply": msg, "question": msg, "order": None, "lines": []}
+
     # Enforce strict ONE clear question at a time!
     primary_issue, deferred_issues = guardrails.select_single_question(issues)
 

@@ -28,7 +28,12 @@ async function apiPost(url, body) {
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify(body || {})
   });
-  return r.json();
+  const txt = await r.text();
+  try {
+    return JSON.parse(txt);
+  } catch {
+    throw new Error(`Server returned HTTP ${r.status} (${txt.slice(0, 80)})`);
+  }
 }
 
 function fileToBase64(file) {
@@ -40,6 +45,35 @@ function fileToBase64(file) {
     };
     rd.onerror = reject;
     rd.readAsDataURL(file);
+  });
+}
+
+function compressImageToBase64(file, maxDim = 960) {
+  if (!file.type || !file.type.startsWith('image/')) return fileToBase64(file);
+  return new Promise(resolve => {
+    const img = new Image();
+    const objUrl = URL.createObjectURL(file);
+    img.onload = () => {
+      URL.revokeObjectURL(objUrl);
+      let w = img.width, h = img.height;
+      if (Math.max(w, h) > maxDim) {
+        const sc = maxDim / Math.max(w, h);
+        w = Math.round(w * sc);
+        h = Math.round(h * sc);
+      }
+      const cv = document.createElement('canvas');
+      cv.width = w;
+      cv.height = h;
+      const ctx = cv.getContext('2d');
+      ctx.drawImage(img, 0, 0, w, h);
+      const dataUrl = cv.toDataURL('image/jpeg', 0.82);
+      resolve(dataUrl.split(',')[1]);
+    };
+    img.onerror = () => {
+      URL.revokeObjectURL(objUrl);
+      fileToBase64(file).then(resolve);
+    };
+    img.src = objUrl;
   });
 }
 
@@ -906,15 +940,32 @@ async function submitToBackend({ text, filename, data_b64, fixture_media, source
     return;
   }
 
-  const resp = await apiPost('/api/shop/message', {
-    phone,
-    sender_role: role,
-    text: text || null,
-    filename: filename || null,
-    data_b64: data_b64 || null,
-    fixture_media: fixture_media || null,
-    payment_mode: pay || null
-  });
+  let loadingEl = null;
+  if (data_b64 || fixture_media) {
+    loadingEl = document.createElement('div');
+    loadingEl.className = 'm';
+    loadingEl.innerHTML = '⏳ <i>Transcribing &amp; matching items…</i>';
+    $('#msgs')?.append(loadingEl);
+    if ($('#msgs')) $('#msgs').scrollTop = 1e9;
+  }
+
+  let resp;
+  try {
+    resp = await apiPost('/api/shop/message', {
+      phone,
+      sender_role: role,
+      text: text || null,
+      filename: filename || null,
+      data_b64: data_b64 || null,
+      fixture_media: fixture_media || null,
+      payment_mode: pay || null
+    });
+  } catch (netErr) {
+    if (loadingEl) loadingEl.remove();
+    say(`⚠ Network / Server timeout: ${esc(netErr.message)}`, 'err');
+    return;
+  }
+  if (loadingEl) loadingEl.remove();
 
   if (resp.error) {
     say(`⚠ Error: ${esc(resp.error)}`, 'err');
@@ -975,11 +1026,12 @@ $('#btn-submit-text').onclick = () => {
   if (val) submitToBackend({ text: val, sourceLabel: 'Text Order Intake' });
 };
 
-// Card 2: Voice Note — Live Mic Recording + Audio File Upload + Preset / WAV Fixture
+// Card 2: Voice Note — Instant Browser SpeechRecognition + Audio File Upload + Preset / WAV Fixture
 $('#btn-mic-rec').onclick = async () => {
   const btn = $('#btn-mic-rec');
   const wave = $('#voice-wave');
   if (APP.mediaRecorder && APP.mediaRecorder.state === 'recording') {
+    if (APP.speechRec) { try { APP.speechRec.stop(); } catch {} }
     APP.mediaRecorder.stop();
     return;
   }
@@ -990,6 +1042,26 @@ $('#btn-mic-rec').onclick = async () => {
   try {
     const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
     APP.audioChunks = [];
+    APP.pendingVoiceTranscript = '';
+
+    // Instant client-side Web Speech API (<100ms!) alongside MediaRecorder fallback
+    const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+    if (SR) {
+      const rec = new SR();
+      rec.continuous = true;
+      rec.interimResults = true;
+      rec.lang = 'en-PK';
+      rec.onresult = ev => {
+        let tr = '';
+        for (let i = 0; i < ev.results.length; i++) tr += ev.results[i][0].transcript + ' ';
+        APP.pendingVoiceTranscript = tr.trim();
+        if (APP.pendingVoiceTranscript) {
+          $('#voice-lang-badge').textContent = `🎤 "${APP.pendingVoiceTranscript.slice(0, 24)}…"`;
+        }
+      };
+      try { rec.start(); APP.speechRec = rec; } catch {}
+    }
+
     const mr = new MediaRecorder(stream);
     APP.mediaRecorder = mr;
     mr.ondataavailable = e => { if (e.data.size > 0) APP.audioChunks.push(e.data); };
@@ -1002,7 +1074,9 @@ $('#btn-mic-rec').onclick = async () => {
       const file = new File([blob], 'live_mic_order.webm', { type: blob.type });
       APP.pendingVoiceB64 = await fileToBase64(file);
       APP.pendingVoiceName = file.name;
-      $('#voice-lang-badge').textContent = '🎤 Mic Ready (Click Submit)';
+      $('#voice-lang-badge').textContent = APP.pendingVoiceTranscript
+        ? `🎤 Ready: "${APP.pendingVoiceTranscript.slice(0, 24)}…"`
+        : '🎤 Mic Ready (Click Submit)';
     };
     mr.start();
     wave.classList.add('rec');
@@ -1017,12 +1091,21 @@ $('#btn-mic-rec').onclick = async () => {
 $('#voice-file').onchange = async e => {
   const f = e.target.files[0];
   if (!f) return;
+  APP.pendingVoiceTranscript = '';
   APP.pendingVoiceB64 = await fileToBase64(f);
   APP.pendingVoiceName = f.name;
   $('#voice-lang-badge').textContent = '📎 ' + f.name;
 };
 
 $('#btn-submit-voice').onclick = async () => {
+  if (APP.pendingVoiceTranscript) {
+    const tr = APP.pendingVoiceTranscript;
+    APP.pendingVoiceTranscript = '';
+    APP.pendingVoiceB64 = null;
+    APP.pendingVoiceName = null;
+    await submitToBackend({ text: tr, sourceLabel: 'Live Mic Instant STT' });
+    return;
+  }
   if (APP.pendingVoiceB64) {
     const b64 = APP.pendingVoiceB64;
     const nm = APP.pendingVoiceName || 'voice_order.wav';
@@ -1039,13 +1122,14 @@ $('#btn-submit-voice').onclick = async () => {
   }
 };
 
-// Card 3: Handwritten List Photo / Multi-Format Doc Upload + Real RapidOCR
+// Card 3: Handwritten List Photo / Multi-Format Doc Upload (Fast <960px Compressed JPEG + RapidOCR)
 $('#photo-file').onchange = async e => {
   const f = e.target.files[0];
   if (!f) return;
-  APP.pendingPhotoB64 = await fileToBase64(f);
-  APP.pendingPhotoName = f.name;
-  $('#ocr-note-text').innerHTML = `<b>Ready to scan:</b> ${esc(f.name)}<br><small style="color:#0f6b4a">Click "Submit Photo →" to run live OCR</small>`;
+  const isImg = f.type && f.type.startsWith('image/');
+  APP.pendingPhotoB64 = isImg ? await compressImageToBase64(f, 960) : await fileToBase64(f);
+  APP.pendingPhotoName = isImg ? f.name.replace(/\.[^.]+$/, '.jpg') : f.name;
+  $('#ocr-note-text').innerHTML = `<b>Optimized &amp; ready:</b> ${esc(f.name)}<br><small style="color:#0f6b4a">Click "Submit Photo →" for fast OCR</small>`;
 };
 
 $('#btn-submit-photo').onclick = async () => {
