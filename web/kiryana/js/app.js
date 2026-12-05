@@ -1803,4 +1803,66 @@ async function initApp() {
   }, null, 2);
 }
 
+// Add Brand-New Catalog Item Directly from Live Stock & Pricing Section
+const btnAddCat = $('#btn-add-catalog-item');
+if (btnAddCat) {
+  const submitNewCatalogItem = async () => {
+    const name = ($('#new-cat-name')?.value || '').trim();
+    const brand = ($('#new-cat-brand')?.value || '').trim();
+    const base_unit = ($('#new-cat-unit')?.value || 'kg').trim();
+    const unit_price = Number($('#new-cat-price')?.value || 0);
+    const stock_qty = $('#new-cat-stock')?.value === '' ? 25 : Number($('#new-cat-stock')?.value || 0);
+    const aliases = ($('#new-cat-aliases')?.value || '').trim();
+    const sku = ($('#new-cat-sku')?.value || '').trim();
+    const bulk_min_qty = $('#new-cat-bulk-min')?.value || '';
+    const bulk_unit_price = $('#new-cat-bulk-price')?.value || '';
+    const statusEl = $('#add-cat-status');
+
+    if (!name) {
+      if (statusEl) statusEl.innerHTML = '<span style="color:var(--r)">⚠ Enter Item Name first.</span>';
+      $('#new-cat-name')?.focus();
+      return;
+    }
+    if (!unit_price || unit_price <= 0) {
+      if (statusEl) statusEl.innerHTML = '<span style="color:var(--r)">⚠ Enter valid Price (Rs > 0).</span>';
+      $('#new-cat-price')?.focus();
+      return;
+    }
+
+    btnAddCat.disabled = true;
+    const res = await apiPost('/api/shop/catalog/add', {
+      name,
+      brand,
+      base_unit,
+      unit_price,
+      stock_qty,
+      aliases,
+      sku,
+      bulk_min_qty,
+      bulk_unit_price
+    });
+    btnAddCat.disabled = false;
+
+    if (!res.ok) {
+      if (statusEl) statusEl.innerHTML = `<span style="color:var(--r)">⚠ ${esc(res.error || 'Could not add item.')}</span>`;
+      return;
+    }
+
+    if (res.state) renderAll(res.state);
+    if (statusEl) {
+      statusEl.innerHTML = `<span style="color:var(--g);font-weight:700">✓ Added ${esc(res.sku)} (${esc(name)}) — ready for orders!</span>`;
+    }
+    ['#new-cat-name', '#new-cat-brand', '#new-cat-price', '#new-cat-aliases', '#new-cat-sku', '#new-cat-bulk-min', '#new-cat-bulk-price'].forEach(sel => {
+      const el = $(sel);
+      if (el) el.value = '';
+    });
+  };
+
+  btnAddCat.onclick = submitNewCatalogItem;
+  ['#new-cat-name', '#new-cat-price', '#new-cat-aliases'].forEach(sel => {
+    const el = $(sel);
+    if (el) el.addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); submitNewCatalogItem(); } });
+  });
+}
+
 initApp();

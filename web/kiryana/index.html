@@ -418,9 +418,39 @@
         </div>
       </section>
 
-      <!-- LIVE STOCK & PRICING (REAL-TIME EDITABLE) -->
+      <!-- LIVE STOCK & PRICING (REAL-TIME EDITABLE + ADD NEW ITEM) -->
       <section id="stock" class="rv in">
-        <h2><span data-i18n="live_catalog">Live Stock &amp; Pricing</span> <small>auto-deducted on confirmation · inline real-time price &amp; stock editor</small></h2>
+        <h2><span data-i18n="live_catalog">Live Stock &amp; Pricing</span> <small>add new items instantly · auto-deducted on confirmation · inline price &amp; stock editor</small></h2>
+        <div class="card" style="margin-bottom:12px;padding:12px 14px">
+          <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:8px">
+            <strong style="font-size:14px;color:var(--g)">➕ Add New Catalog Item (Instantly Orderable via Text, Voice &amp; Photo)</strong>
+            <span class="muted" id="add-cat-status" style="margin:0;font-size:12.5px"></span>
+          </div>
+          <div style="display:grid;grid-template-columns:1.6fr 0.9fr 0.75fr 0.8fr 0.8fr 1.4fr auto;gap:8px;align-items:center">
+            <input id="new-cat-name" placeholder="Item Name (e.g. Fine Wheat Flour) *">
+            <input id="new-cat-brand" placeholder="Brand (optional)">
+            <select id="new-cat-unit" title="Base Unit">
+              <option value="kg">kg</option>
+              <option value="pack">pack</option>
+              <option value="dozen">dozen</option>
+              <option value="litre">litre</option>
+              <option value="piece">piece</option>
+              <option value="g">g</option>
+            </select>
+            <input id="new-cat-price" type="number" min="1" step="1" placeholder="Price (Rs) *">
+            <input id="new-cat-stock" type="number" min="0" step="0.5" value="25" placeholder="Stock Qty">
+            <input id="new-cat-aliases" placeholder="Keywords / Urdu aliases (e.g. atta, aata, flour)">
+            <button type="button" class="ok" id="btn-add-catalog-item" style="white-space:nowrap;padding:8px 14px">+ Add Item</button>
+          </div>
+          <details style="margin-top:6px;font-size:12.5px;color:var(--m)">
+            <summary style="cursor:pointer;user-select:none">Optional: Custom SKU &amp; Wholesale Bulk Tier</summary>
+            <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:6px">
+              <input id="new-cat-sku" placeholder="Custom SKU (auto if blank)" style="max-width:190px">
+              <input id="new-cat-bulk-min" type="number" min="0" step="1" placeholder="Bulk Min Qty (e.g. 10)" style="max-width:190px">
+              <input id="new-cat-bulk-price" type="number" min="0" step="1" placeholder="Bulk Rate Rs (e.g. 140)" style="max-width:190px">
+            </div>
+          </details>
+        </div>
         <div class="card table-wrap">
           <table id="st">
             <thead><tr><th>SKU</th><th>Item</th><th>Price (Rs)</th><th>Bulk Tier</th><th>Live Stock</th><th>Status</th><th>Action</th></tr></thead>
@@ -521,7 +551,7 @@
     </div>
   </div>
 
-  <script src="/i18n.js?v=10"></script>
-  <script src="js/app.js?v=10"></script>
+  <script src="/i18n.js?v=11"></script>
+  <script src="js/app.js?v=11"></script>
 </body>
 </html>

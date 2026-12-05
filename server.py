@@ -399,6 +399,59 @@ class ShopHTTPHandler(http.server.BaseHTTPRequestHandler):
             finally:
                 conn.close()
 
+        if p == "/api/shop/catalog/add":
+            conn = _get_shop_conn()
+            try:
+                name = str(payload.get("name") or "").strip()
+                if not name:
+                    return self._send(200, json.dumps({"ok": False, "error": "Item name is required.", "state": exports.build_dashboard_state(conn)}, ensure_ascii=False))
+                try:
+                    u_price = float(payload.get("unit_price") or 0)
+                    st_qty = float(payload.get("stock_qty") if payload.get("stock_qty") not in (None, "") else 20)
+                except ValueError:
+                    return self._send(200, json.dumps({"ok": False, "error": "Invalid price or stock quantity.", "state": exports.build_dashboard_state(conn)}, ensure_ascii=False))
+                if u_price <= 0:
+                    return self._send(200, json.dumps({"ok": False, "error": "Unit price must be greater than Rs 0.", "state": exports.build_dashboard_state(conn)}, ensure_ascii=False))
+
+                raw_sku = str(payload.get("sku") or "").strip().upper()
+                existing_skus = {r["sku"] for r in conn.execute("SELECT sku FROM catalog").fetchall()}
+                if not raw_sku:
+                    import re as _re
+                    alpha = _re.sub(r"[^A-Z]", "", name.upper())[:4] or "ITEM"
+                    n_idx = 1
+                    while f"{alpha}-{n_idx:02d}" in existing_skus:
+                        n_idx += 1
+                    raw_sku = f"{alpha}-{n_idx:02d}"
+
+                base_unit = str(payload.get("base_unit") or "kg").strip().lower() or "kg"
+                brand = str(payload.get("brand") or "").strip()
+                raw_aliases = str(payload.get("aliases") or "").strip()
+                alias_list = [a.strip().lower() for a in raw_aliases.split(",") if a.strip()]
+                for w in name.lower().replace("(", " ").replace(")", " ").split():
+                    if len(w) >= 3 and w not in alias_list and not w.isdigit():
+                        alias_list.append(w)
+                cat_lbl = str(payload.get("category") or (alias_list[0] if alias_list else name.split()[0])).strip().lower()
+
+                b_min = payload.get("bulk_min_qty")
+                b_price = payload.get("bulk_unit_price")
+                new_item = {
+                    "sku": raw_sku,
+                    "name": name,
+                    "category": cat_lbl,
+                    "brand": brand,
+                    "base_unit": base_unit,
+                    "unit_price": u_price,
+                    "stock_qty": max(0.0, st_qty),
+                    "low_stock_threshold": float(payload.get("low_stock_threshold") or 5.0),
+                    "aliases": alias_list,
+                    "bulk_min_qty": float(b_min) if b_min not in (None, "", 0, "0") else None,
+                    "bulk_unit_price": float(b_price) if b_price not in (None, "", 0, "0") else None,
+                }
+                db.upsert_catalog_items(conn, [new_item])
+                return self._send(200, json.dumps({"ok": True, "sku": raw_sku, "item": new_item, "state": exports.build_dashboard_state(conn)}, ensure_ascii=False))
+            finally:
+                conn.close()
+
         if p == "/api/shop/catalog/update":
             conn = _get_shop_conn()
             try:
