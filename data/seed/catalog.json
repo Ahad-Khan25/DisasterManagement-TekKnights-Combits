@@ -1,0 +1,81 @@
+[
+  {
+    "sku": "RICE-01",
+    "name": "Super Kernel Basmati Rice",
+    "category": "rice",
+    "brand": "Super Kernel",
+    "base_unit": "kg",
+    "unit_price": 320,
+    "bulk_min_qty": 10,
+    "bulk_unit_price": 300,
+    "stock_qty": 45,
+    "low_stock_threshold": 10,
+    "aliases": ["chawal", "basmati", "super kernel", "super kernel basmati", "چاول", "باسمتی"]
+  },
+  {
+    "sku": "RICE-02",
+    "name": "Sella Rice",
+    "category": "rice",
+    "brand": "Sella",
+    "base_unit": "kg",
+    "unit_price": 270,
+    "bulk_min_qty": 10,
+    "bulk_unit_price": 255,
+    "stock_qty": 30,
+    "low_stock_threshold": 10,
+    "aliases": ["chawal", "sella", "sella chawal", "سیلا", "چاول"]
+  },
+  {
+    "sku": "MILK-01",
+    "name": "Olper's Milk (1L Pack)",
+    "category": "milk",
+    "brand": "Olper's",
+    "base_unit": "pack",
+    "unit_price": 290,
+    "bulk_min_qty": 12,
+    "bulk_unit_price": 280,
+    "stock_qty": 0,
+    "low_stock_threshold": 6,
+    "aliases": ["doodh", "milk", "olpers", "olper's", "olper", "دودھ", "اولپرز"]
+  },
+  {
+    "sku": "MILK-02",
+    "name": "Tarang Tea Whitener (1L)",
+    "category": "milk",
+    "brand": "Tarang",
+    "base_unit": "pack",
+    "unit_price": 270,
+    "bulk_min_qty": 12,
+    "bulk_unit_price": 260,
+    "stock_qty": 24,
+    "low_stock_threshold": 6,
+    "aliases": ["doodh", "milk", "tarang", "tea whitener", "دودھ", "ترنگ"]
+  },
+  {
+    "sku": "EGG-01",
+    "name": "Farm Fresh Eggs",
+    "category": "eggs",
+    "brand": "Farm Fresh",
+    "base_unit": "dozen",
+    "unit_price": 360,
+    "sub_unit_name": "egg",
+    "sub_unit_factor": 12,
+    "sub_unit_price": 30,
+    "stock_qty": 15,
+    "low_stock_threshold": 4,
+    "aliases": ["anday", "anda", "egg", "eggs", "انڈے", "انڈا"]
+  },
+  {
+    "sku": "SUG-01",
+    "name": "White Refined Sugar",
+    "category": "sugar",
+    "brand": "Refined",
+    "base_unit": "kg",
+    "unit_price": 155,
+    "bulk_min_qty": 25,
+    "bulk_unit_price": 148,
+    "stock_qty": 120,
+    "low_stock_threshold": 20,
+    "aliases": ["cheeni", "chini", "sugar", "چینی"]
+  }
+]
