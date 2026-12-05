@@ -272,6 +272,41 @@ $res.Lines | ForEach-Object {{ $_.Text }}
     return None
 
 
+def _clean_vlm_ocr_output(raw_txt):
+    """Strip <think> blocks, markdown code fences, and VLM conversational preamble so ONLY list lines remain."""
+    s = re.sub(r"<think>.*?</think>", "", str(raw_txt or ""), flags=re.S | re.I).strip()
+    m_fence = re.search(r"```(?:[a-zA-Z0-9_-]*\n)?(.*?)```", s, flags=re.S)
+    if m_fence:
+        s = m_fence.group(1).strip()
+    out_lines = []
+    for ln in s.splitlines():
+        c = ln.strip()
+        if not c:
+            continue
+        if re.match(r"^(based on|here is|here are|the handwritten|transcribed|sure[,!:]|shopping list\s*:)\b", c, re.I):
+            continue
+        out_lines.append(c)
+    return "\n".join(out_lines).strip()
+
+
+def _has_meaningful_ocr_text(txt):
+    """Reject 1-2 character OCR punctuation noise such as 'i \"' so real OCR tiers run."""
+    s = str(txt or "").strip()
+    return bool(re.search(r"[A-Za-z\u0600-\u06FF]{2,}", s))
+
+
+def _encode_rgb_jpeg_b64(image_path):
+    """Encode natural RGB image (capped at 1024px) for multimodal Vision VLMs without washing out ink."""
+    import io
+    img = Image.open(image_path).convert("RGB")
+    if max(img.size) > 1024:
+        ratio = 1024.0 / max(img.size)
+        img = img.resize((int(img.width * ratio), int(img.height * ratio)), Image.Resampling.BILINEAR)
+    buf = io.BytesIO()
+    img.save(buf, format="JPEG", quality=85)
+    return base64.b64encode(buf.getvalue()).decode("ascii")
+
+
 def extract_handwritten_image(image_path):
     """Read handwritten shopping list photo -> {text, confidence, model, locality, tokens}."""
     t0 = time.time()
@@ -287,7 +322,8 @@ def extract_handwritten_image(image_path):
                 installed = [m.get("name", "") for m in json.loads(urllib.request.urlopen(tags_req, timeout=1.5).read()).get("models", [])]
                 vlm = next((m for m in installed if any(v in m.lower() for v in ("vl", "vision", "moondream", "llava", "minicpm"))), None)
                 if vlm:
-                    b64 = base64.b64encode(open(prep_png, "rb").read()).decode("ascii")
+                    with open(prep_png, "rb") as pf:
+                        b64 = base64.b64encode(pf.read()).decode("ascii")
                     body = {
                         "model": vlm,
                         "stream": False,
@@ -299,12 +335,12 @@ def extract_handwritten_image(image_path):
                         }],
                     }
                     raw = llm._http_post_json(f"{cfg['ollama_host']}/api/chat", body, {}, 12.0, True)
-                    txt = ((raw.get("message") or {}).get("content") or "").strip()
-                    if txt:
+                    txt = _clean_vlm_ocr_output((raw.get("message") or {}).get("content") or "")
+                    if _has_meaningful_ocr_text(txt):
                         in_t, out_t = raw.get("prompt_eval_count"), raw.get("eval_count")
                         return {
                             "text": txt,
-                            "confidence": 0.88,
+                            "confidence": 0.90,
                             "model": f"ollama:{vlm}",
                             "locality": "local",
                             "input_tokens": in_t,
@@ -315,35 +351,39 @@ def extract_handwritten_image(image_path):
             except Exception as e:
                 ocr_errors.append(f"ollama_vlm={e}")
 
-        # Fast Cloud Vision first when API key is configured on CPU servers (~0.6s on Groq LPU, 0 CPU wait!)
+        # Tier 2: Fast Cloud Multimodal Vision (~0.5s on Groq LPU, reads cursive Urdu/Roman-Urdu/English camera photos!)
         vis_candidates = [
             os.getenv("CLOUD_VISION_MODEL", "").strip(),
+            "qwen/qwen3.8-27b",
             "meta-llama/llama-4-scout-17b-16e-instruct",
         ]
         if cfg["allow_cloud"] and cfg["has_api_key"] and os.getenv("PREFER_LOCAL_OCR", "0") != "1":
-            b64 = base64.b64encode(open(prep_png, "rb").read()).decode("ascii")
+            rgb_b64 = _encode_rgb_jpeg_b64(image_path)
             headers = {"Authorization": f"Bearer {cfg['api_key']}"}
-            for vis_model in [v for v in vis_candidates if v]:
+            for vis_model in list(dict.fromkeys([v for v in vis_candidates if v])):
                 try:
                     body = {
                         "model": vis_model,
                         "temperature": 0,
-                        "max_tokens": 220,
+                        "max_tokens": 350,
                         "messages": [{
                             "role": "user",
                             "content": [
-                                {"type": "text", "text": "Transcribe every line of this handwritten grocery/kiryana shopping list verbatim. Output ONLY the plain lines."},
-                                {"type": "image_url", "image_url": {"url": f"data:image/png;base64,{b64}"}},
+                                {
+                                    "type": "text",
+                                    "text": "Read every line of this handwritten or printed grocery/kiryana shopping list verbatim (Urdu, Roman Urdu, or English). Output ONLY the plain item lines with quantities, no introduction or commentary.",
+                                },
+                                {"type": "image_url", "image_url": {"url": f"data:image/jpeg;base64,{rgb_b64}"}},
                             ],
                         }],
                     }
-                    raw = llm._http_post_json(f"{cfg['cloud_base']}/chat/completions", body, headers, 7.0, True)
-                    txt = ((raw.get("choices") or [{}])[0].get("message") or {}).get("content", "").strip()
-                    if txt:
+                    raw = llm._http_post_json(f"{cfg['cloud_base']}/chat/completions", body, headers, 9.0, True)
+                    txt = _clean_vlm_ocr_output(((raw.get("choices") or [{}])[0].get("message") or {}).get("content", ""))
+                    if _has_meaningful_ocr_text(txt):
                         u = raw.get("usage") or {}
                         return {
                             "text": txt,
-                            "confidence": 0.93,
+                            "confidence": 0.94,
                             "model": vis_model,
                             "locality": "cloud_fast",
                             "input_tokens": u.get("prompt_tokens"),
@@ -354,14 +394,39 @@ def extract_handwritten_image(image_path):
                 except Exception as e:
                     ocr_errors.append(f"{vis_model}={e}")
 
-        # Tier 2: On 512MB cloud containers (RENDER), try ultra-fast Tesseract subprocess (~15MB RAM, ~0.25s) first
-        if os.getenv("RENDER"):
-            tess_first = _tesseract_cli_ocr(prep_png)
-            if tess_first:
+        # Tier 3: Pre-baked Local RapidOCR ONNX (runs BEFORE Tesseract; tries natural RGB image first, then contrast PNG)
+        try:
+            from rapidocr_onnxruntime import RapidOCR
+            if "engine" not in _RAPIDOCR_CACHE:
+                _RAPIDOCR_CACHE["engine"] = RapidOCR()
+            for candidate_img in (image_path, prep_png):
+                res_r, _ = _RAPIDOCR_CACHE["engine"](candidate_img, use_det=True, use_cls=False, use_rec=True)
+                if res_r:
+                    lines = [str(r[1]).strip() for r in res_r if str(r[1]).strip()]
+                    joined = "\n".join(lines)
+                    if _has_meaningful_ocr_text(joined):
+                        avg_conf = sum(float(r[2]) for r in res_r) / len(res_r)
+                        return {
+                            "text": joined,
+                            "confidence": round(avg_conf, 2),
+                            "model": "rapidocr-onnx-fast",
+                            "locality": "local",
+                            "input_tokens": None,
+                            "output_tokens": None,
+                            "total_tokens": None,
+                            "latency_ms": round((time.time() - t0) * 1000, 1),
+                        }
+        except Exception as e:
+            ocr_errors.append(f"rapidocr={e}")
+
+        # Tier 4: Tesseract CLI OCR (only accepted if real words are detected — never noise like 'i \"'!)
+        for candidate_img in (image_path, prep_png):
+            tess_txt = _tesseract_cli_ocr(candidate_img)
+            if _has_meaningful_ocr_text(tess_txt):
                 return {
-                    "text": tess_first,
-                    "confidence": 0.86,
-                    "model": "tesseract-ocr-container",
+                    "text": tess_txt,
+                    "confidence": 0.84,
+                    "model": "tesseract-ocr-local",
                     "locality": "local",
                     "input_tokens": None,
                     "output_tokens": None,
@@ -369,85 +434,9 @@ def extract_handwritten_image(image_path):
                     "latency_ms": round((time.time() - t0) * 1000, 1),
                 }
 
-        # Tier 3: Local RapidOCR ONNX with angle_cls disabled for 2x faster CPU speed
-        try:
-            from rapidocr_onnxruntime import RapidOCR
-            if "engine" not in _RAPIDOCR_CACHE:
-                _RAPIDOCR_CACHE["engine"] = RapidOCR()
-            res_r, _ = _RAPIDOCR_CACHE["engine"](prep_png, use_det=True, use_cls=False, use_rec=True)
-            if res_r:
-                lines = [str(r[1]).strip() for r in res_r if str(r[1]).strip()]
-                if lines:
-                    avg_conf = sum(float(r[2]) for r in res_r) / len(res_r)
-                    return {
-                        "text": "\n".join(lines),
-                        "confidence": round(avg_conf, 2),
-                        "model": "rapidocr-onnx-fast",
-                        "locality": "local",
-                        "input_tokens": None,
-                        "output_tokens": None,
-                        "total_tokens": None,
-                        "latency_ms": round((time.time() - t0) * 1000, 1),
-                    }
-        except Exception as e:
-            ocr_errors.append(f"rapidocr={e}")
-
-        # Tier 3: Linux Tesseract CLI OCR (ultra-low RAM fallback inside Docker)
-        tess_txt = _tesseract_cli_ocr(prep_png) or _tesseract_cli_ocr(image_path)
-        if tess_txt:
-            return {
-                "text": tess_txt,
-                "confidence": 0.84,
-                "model": "tesseract-ocr-local",
-                "locality": "local",
-                "input_tokens": None,
-                "output_tokens": None,
-                "total_tokens": None,
-                "latency_ms": round((time.time() - t0) * 1000, 1),
-            }
-
-        # Tier 4: Cloud Vision fallback (Groq Llama-4-Scout Vision)
-        vis_candidates = [
-            os.getenv("CLOUD_VISION_MODEL", "").strip(),
-            "meta-llama/llama-4-scout-17b-16e-instruct",
-            "meta-llama/llama-4-maverick-17b-128e-instruct",
-        ]
-        if cfg["allow_cloud"] and cfg["has_api_key"]:
-            b64 = base64.b64encode(open(prep_png, "rb").read()).decode("ascii")
-            headers = {"Authorization": f"Bearer {cfg['api_key']}"}
-            for vis_model in [v for v in vis_candidates if v]:
-                try:
-                    body = {
-                        "model": vis_model,
-                        "temperature": 0,
-                        "messages": [{
-                            "role": "user",
-                            "content": [
-                                {"type": "text", "text": "Transcribe every line of this handwritten grocery/kiryana shopping list verbatim. Output ONLY the plain lines."},
-                                {"type": "image_url", "image_url": {"url": f"data:image/png;base64,{b64}"}},
-                            ],
-                        }],
-                    }
-                    raw = llm._http_post_json(f"{cfg['cloud_base']}/chat/completions", body, headers, 12.0, True)
-                    txt = ((raw.get("choices") or [{}])[0].get("message") or {}).get("content", "").strip()
-                    if txt:
-                        u = raw.get("usage") or {}
-                        return {
-                            "text": txt,
-                            "confidence": 0.91,
-                            "model": vis_model,
-                            "locality": "cloud_fallback",
-                            "input_tokens": u.get("prompt_tokens"),
-                            "output_tokens": u.get("completion_tokens"),
-                            "total_tokens": u.get("total_tokens"),
-                            "latency_ms": round((time.time() - t0) * 1000, 1),
-                        }
-                except Exception as e:
-                    ocr_errors.append(f"{vis_model}={e}")
-
         # Tier 5: Windows Native WinRT OCR
         win_txt = _windows_native_ocr(prep_png)
-        if win_txt:
+        if _has_meaningful_ocr_text(win_txt):
             return {
                 "text": win_txt,
                 "confidence": 0.86,
