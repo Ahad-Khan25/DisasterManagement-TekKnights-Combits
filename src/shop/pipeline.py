@@ -1,6 +1,6 @@
 """End-to-End Multi-Input Kiryana Pipeline with Full Inspectable Traceability & Honest Token Logging."""
 import json, time
-from src.shop import db, extractor, guardrails, media_ingest, orders
+from src.shop import db, extractor, guardrails, media_ingest, orders, whatsapp_validator
 
 
 def _sum_nullable_tokens(a, b):
@@ -9,16 +9,73 @@ def _sum_nullable_tokens(a, b):
     return a if isinstance(a, int) else (b if isinstance(b, int) else None)
 
 
-def process_message(conn, phone, text=None, file_path=None, filename=None, file_bytes=None, payment_mode=None, now_epoch=None):
+def process_message(conn, phone, text=None, file_path=None, filename=None, file_bytes=None, payment_mode=None, now_epoch=None, sender_role="customer"):
     """Run full pipeline:
+      0. Strict WhatsApp number & active WhatsApp account gate (blocks invalid numbers & non-WhatsApp numbers in <0.2ms, 0 tokens!)
       1. Multi-modal ingest (text / voice STT / handwritten photo OCR / PDF-DOCX-CSV-JSON)
       2. Language detection (en / ur / roman_ur / mixed)
       3. Structured JSON extraction ({item, quantity, unit, brand, confidence} or edit_ops)
       4. Deterministic stock, pricing, memory, v2 edits, or guardrails
       5. Persist full trace record (steps, extracted JSON, risk flags, real tokens, wall ms)."""
     t_start = time.time()
-    norm_p = db.normalize_phone(phone)
     steps = []
+
+    # Stage 0: Strict WhatsApp Phone Number & Account Existence Gate
+    wa_check = whatsapp_validator.verify_whatsapp_participant(conn, phone, expected_role=sender_role)
+    steps.append({
+        "stage": "0_whatsapp_account_gate",
+        "phone": wa_check["phone"],
+        "role": wa_check["role"],
+        "whatsapp_status": wa_check["whatsapp_status"],
+        "ok": wa_check["ok"],
+        "error_code": wa_check["error_code"],
+        "latency_ms": round((time.time() - t_start) * 1000, 2),
+    })
+
+    if not wa_check["ok"]:
+        risk_type = "no_whatsapp_account" if wa_check["error_code"] == "NO_WHATSAPP_ACCOUNT" else "invalid_whatsapp_number"
+        rid = guardrails.record_risk_event(
+            conn,
+            wa_check["phone"] or str(phone or "INVALID"),
+            risk_type,
+            "high",
+            wa_check["reason"],
+            {"raw_phone": phone, "role": sender_role, "error_code": wa_check["error_code"]},
+        )
+        total_ms = round((time.time() - t_start) * 1000, 2)
+        cur = conn.execute(
+            """INSERT INTO trace_logs
+               (ts, phone, order_id, input_type, detected_lang, raw_input, extracted_json, steps_json, risk_flags_json,
+                model_used, input_tokens, output_tokens, total_tokens, latency_ms)
+               VALUES (?, ?, '', 'whatsapp_gate_blocked', 'n/a', ?, '[]', ?, ?, 'whatsapp-validator (0 tokens)', NULL, NULL, NULL, ?)""",
+            (
+                db.now_iso(),
+                wa_check["phone"] or str(phone or ""),
+                str(text or filename or ""),
+                json.dumps(steps, ensure_ascii=False),
+                json.dumps([risk_type], ensure_ascii=False),
+                total_ms,
+            ),
+        )
+        conn.commit()
+        return {
+            "trace_id": cur.lastrowid,
+            "blocked_whatsapp": True,
+            "whatsapp_check": wa_check,
+            "input_type": "whatsapp_gate_blocked",
+            "detected_lang": "n/a",
+            "transcribed_text": "",
+            "extracted_items": [],
+            "edit_ops": [],
+            "risk_flags": [risk_type],
+            "reply": f"BLOCKED [{wa_check['error_code']}]: {wa_check['reason']}",
+            "outcome": {"status": "blocked_whatsapp", "risk_event_id": rid, "order": None},
+            "tokens": {"input": None, "output": None, "total": None},
+            "models_used": "whatsapp-validator (pure-code)",
+            "latency_ms": total_ms,
+        }
+
+    norm_p = wa_check["phone"]
 
     # Stage 1: Ingest
     ing = media_ingest.ingest_any_input(text=text, file_path=file_path, filename=filename, file_bytes=file_bytes)

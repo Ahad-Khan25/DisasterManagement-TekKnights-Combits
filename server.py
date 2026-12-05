@@ -2,7 +2,7 @@
 import base64, http.server, json, os, shutil, tempfile, urllib.parse
 from src.core import llm, orchestrator, state
 from src.relief import report
-from src.shop import db, exports, memory, orders, pipeline, supabase_sync
+from src.shop import db, exports, memory, orders, pipeline, supabase_sync, whatsapp_validator
 
 STATIC_FILES = {
     "/": ("web/shop.html", "text/html; charset=utf-8"),
@@ -51,6 +51,15 @@ class ShopHTTPHandler(http.server.BaseHTTPRequestHandler):
             h = llm.health_check()
             h["memory_sync"] = supabase_sync.sync_status()
             return self._send(200, json.dumps(h))
+
+        if p == "/api/shop/whatsapp/check":
+            phone = (qs.get("phone") or [""])[0]
+            role = (qs.get("role") or ["customer"])[0]
+            conn = _get_shop_conn()
+            try:
+                return self._send(200, json.dumps(whatsapp_validator.verify_whatsapp_participant(conn, phone, expected_role=role)))
+            finally:
+                conn.close()
 
         if p == "/api/shop/state":
             conn = _get_shop_conn()
@@ -158,13 +167,14 @@ class ShopHTTPHandler(http.server.BaseHTTPRequestHandler):
         if p == "/api/shop/message":
             conn = _get_shop_conn()
             try:
-                phone = payload.get("phone") or "WALK-IN"
+                phone = payload.get("phone") or ""
+                role = payload.get("sender_role") or "customer"
                 txt = payload.get("text")
                 fname = payload.get("filename")
                 fbytes = base64.b64decode(payload["data_b64"]) if payload.get("data_b64") else None
                 pmode = payload.get("payment_mode")
                 res = pipeline.process_message(
-                    conn, phone, text=txt, filename=fname, file_bytes=fbytes, payment_mode=pmode
+                    conn, phone, text=txt, filename=fname, file_bytes=fbytes, payment_mode=pmode, sender_role=role
                 )
                 return self._send(200, json.dumps({"result": res, "state": exports.build_dashboard_state(conn)}, ensure_ascii=False))
             except Exception as e:
@@ -283,6 +293,22 @@ class ShopHTTPHandler(http.server.BaseHTTPRequestHandler):
                     credit_balance=payload.get("credit_balance"),
                 )
                 return self._send(200, json.dumps({"state": exports.build_dashboard_state(conn)}, ensure_ascii=False))
+            finally:
+                conn.close()
+
+        if p == "/api/shop/whatsapp/upsert":
+            conn = _get_shop_conn()
+            try:
+                fmt = whatsapp_validator.validate_and_normalize_whatsapp_number(payload.get("phone"))
+                if not fmt["valid"]:
+                    return self._send(200, json.dumps({"ok": False, "error": fmt["reason"], "state": exports.build_dashboard_state(conn)}, ensure_ascii=False))
+                db.upsert_stakeholder_directory(conn, [{
+                    "phone": fmt["formatted_phone"],
+                    "name": payload.get("name") or fmt["formatted_phone"],
+                    "role": payload.get("role") or "customer",
+                    "whatsapp_status": payload.get("whatsapp_status") or "active",
+                }])
+                return self._send(200, json.dumps({"ok": True, "state": exports.build_dashboard_state(conn)}, ensure_ascii=False))
             finally:
                 conn.close()
 

@@ -65,15 +65,36 @@
       )
       .join("");
 
-    // Customer datalist & correction SKU dropdown
+    // Customer & Stakeholder datalist & correction SKU dropdown
     const custs = shopState.customers || [];
+    const waDir = shopState.whatsapp_directory || [];
     const phEl = document.getElementById("phoneInput");
     if (phEl && !phEl.value && custs.length) {
       phEl.value = custs[0].phone;
+      checkLiveWhatsappBadge();
     }
-    document.getElementById("customerPhonesList").innerHTML = custs
-      .map((c) => `<option value="${c.phone}">${c.name} (${c.segment} · Bal Rs ${c.credit_balance})</option>`)
-      .join("");
+    const allOpts = [
+      ...custs.map((c) => `<option value="${c.phone}">${c.name} (customer · Bal Rs ${c.credit_balance})</option>`),
+      ...waDir.filter((w) => w.role !== "customer").map((w) => `<option value="${w.phone}">${w.name} (${w.role} · ${w.whatsapp_status})</option>`),
+    ];
+    document.getElementById("customerPhonesList").innerHTML = allOpts.join("");
+
+    const waBody = document.getElementById("waDirectoryBody");
+    if (waBody) {
+      waBody.innerHTML = waDir
+        .map((w) => {
+          const isOk = w.whatsapp_status === "active";
+          return `
+          <tr>
+            <td class="cell-mono cell-strong">${w.phone}</td>
+            <td>${w.name}</td>
+            <td><span class="pill-tag pill-tag--blue">${w.role}</span></td>
+            <td><span class="pill-tag ${isOk ? "pill-tag--green" : "pill-tag--red"}">${isOk ? "✓ ACTIVE WHATSAPP" : "✕ NO WHATSAPP ACCOUNT"}</span></td>
+            <td><button type="button" class="pill-btn pill-btn--ghost btn-sm" data-toggle-wa="${w.phone}" data-wa-name="${w.name}" data-wa-role="${w.role}" data-wa-next="${isOk ? "no_whatsapp" : "active"}">${isOk ? "Mark No WhatsApp" : "Mark Active"}</button></td>
+          </tr>`;
+        })
+        .join("");
+    }
     document.getElementById("corrSkuSelect").innerHTML = (shopState.catalog || [])
       .map((c) => `<option value="${c.sku}">${c.sku} — ${c.name} (Rs ${c.unit_price}/${c.base_unit})</option>`)
       .join("");
@@ -274,18 +295,48 @@
     box.textContent = `${hdr}\n${r.transcribed_text ? `Input: "${r.transcribed_text}"\n` : ""}\n${r.reply || "Processed."}`;
   }
 
+  async function checkLiveWhatsappBadge() {
+    const badge = document.getElementById("waLiveBadge");
+    const phone = document.getElementById("phoneInput")?.value.trim() || "";
+    const role = document.getElementById("senderRoleSelect")?.value || "customer";
+    if (!badge) return;
+    if (!phone) {
+      badge.className = "pill-tag pill-tag--red";
+      badge.textContent = "✕ Missing Number";
+      return;
+    }
+    try {
+      const res = await apiGet(`/api/shop/whatsapp/check?phone=${encodeURIComponent(phone)}&role=${encodeURIComponent(role)}`);
+      if (res.ok) {
+        badge.className = "pill-tag pill-tag--green";
+        badge.textContent = `✓ WhatsApp Verified (${res.role})`;
+      } else if (res.error_code === "NO_WHATSAPP_ACCOUNT") {
+        badge.className = "pill-tag pill-tag--red";
+        badge.textContent = "✕ No WhatsApp Account";
+      } else {
+        badge.className = "pill-tag pill-tag--red";
+        badge.textContent = `✕ ${res.error_code || "Invalid Number"}`;
+      }
+    } catch {
+      // ignore
+    }
+  }
+
   async function sendTextMessage() {
     const txt = document.getElementById("orderTextInput").value.trim();
     if (!txt) return;
     const phone = document.getElementById("phoneInput").value.trim();
+    const role = document.getElementById("senderRoleSelect")?.value || "customer";
     const pmode = document.getElementById("paymentModeSelect").value;
-    setLoading(true, "Processing customer message...");
-    const data = await apiPost("/api/shop/message", { phone, text: txt, payment_mode: pmode });
+    setLoading(true, "Verifying WhatsApp account & processing message...");
+    const data = await apiPost("/api/shop/message", { phone, sender_role: role, text: txt, payment_mode: pmode });
     setLoading(false);
     shopState = data.state;
     renderAll();
     showReply(data);
-    document.getElementById("orderTextInput").value = "";
+    if (!data.result?.blocked_whatsapp) {
+      document.getElementById("orderTextInput").value = "";
+    }
   }
 
   // Event Delegation
@@ -400,12 +451,46 @@
       return;
     }
 
+    const toggleWa = e.target.closest("[data-toggle-wa]");
+    if (toggleWa) {
+      const data = await apiPost("/api/shop/whatsapp/upsert", {
+        phone: toggleWa.dataset.toggleWa,
+        name: toggleWa.dataset.waName,
+        role: toggleWa.dataset.waRole,
+        whatsapp_status: toggleWa.dataset.waNext,
+      });
+      shopState = data.state;
+      renderAll();
+      checkLiveWhatsappBadge();
+      return;
+    }
+
     const fixBtn = e.target.closest("[data-fixture-msg]");
     if (fixBtn) {
       document.getElementById("phoneInput").value = fixBtn.dataset.fixturePhone || "";
       document.getElementById("paymentModeSelect").value = fixBtn.dataset.fixtureMode || "cash";
       document.getElementById("orderTextInput").value = fixBtn.dataset.fixtureMsg;
+      checkLiveWhatsappBadge();
     }
+  });
+
+  document.getElementById("phoneInput")?.addEventListener("input", checkLiveWhatsappBadge);
+  document.getElementById("senderRoleSelect")?.addEventListener("change", checkLiveWhatsappBadge);
+  document.getElementById("addWaDirBtn")?.addEventListener("click", async () => {
+    const phone = document.getElementById("waDirPhone").value.trim();
+    const name = document.getElementById("waDirName").value.trim();
+    const role = document.getElementById("waDirRole").value;
+    const whatsapp_status = document.getElementById("waDirStatus").value;
+    const data = await apiPost("/api/shop/whatsapp/upsert", { phone, name, role, whatsapp_status });
+    if (data.ok === false) {
+      alert(data.error);
+      return;
+    }
+    shopState = data.state;
+    document.getElementById("waDirPhone").value = "";
+    document.getElementById("waDirName").value = "";
+    renderAll();
+    checkLiveWhatsappBadge();
   });
 
   document.getElementById("sendOrderBtn")?.addEventListener("click", sendTextMessage);
@@ -444,8 +529,9 @@
     setLoading(true, `Running STT/OCR pipeline on ${f.name}...`);
     const b64 = await fileToBase64(f);
     const phone = document.getElementById("phoneInput").value.trim();
+    const role = document.getElementById("senderRoleSelect")?.value || "customer";
     const pmode = document.getElementById("paymentModeSelect").value;
-    const data = await apiPost("/api/shop/message", { phone, filename: f.name, data_b64: b64, payment_mode: pmode });
+    const data = await apiPost("/api/shop/message", { phone, sender_role: role, filename: f.name, data_b64: b64, payment_mode: pmode });
     setLoading(false);
     e.target.value = "";
     shopState = data.state;
@@ -474,8 +560,9 @@
         setLoading(true, "Transcribing live voice note (Urdu / Roman Urdu / English)...");
         const b64 = await fileToBase64(file);
         const phone = document.getElementById("phoneInput").value.trim();
+        const role = document.getElementById("senderRoleSelect")?.value || "customer";
         const pmode = document.getElementById("paymentModeSelect").value;
-        const data = await apiPost("/api/shop/message", { phone, filename: file.name, data_b64: b64, payment_mode: pmode });
+        const data = await apiPost("/api/shop/message", { phone, sender_role: role, filename: file.name, data_b64: b64, payment_mode: pmode });
         setLoading(false);
         shopState = data.state;
         renderAll();

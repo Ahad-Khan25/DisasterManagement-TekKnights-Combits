@@ -106,11 +106,24 @@
             <div id="lowStockStrip" style="display:flex;gap:6px;flex-wrap:wrap;"></div>
           </div>
 
-          <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:10px;margin-bottom:10px;">
+          <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(190px,1fr));gap:10px;margin-bottom:10px;">
             <div>
-              <label class="field-label">Customer Phone (select or type new)</label>
-              <input type="text" id="phoneInput" list="customerPhonesList" class="msg-textarea" style="padding:8px 10px;" placeholder="Select seeded phone or enter new..." />
+              <label class="field-label" style="display:flex;justify-content:space-between;align-items:center;">
+                <span>WhatsApp Phone</span>
+                <span class="pill-tag pill-tag--green" id="waLiveBadge" style="font-size:10px;padding:2px 7px;">Checking...</span>
+              </label>
+              <input type="text" id="phoneInput" list="customerPhonesList" class="msg-textarea" style="padding:8px 10px;" placeholder="03XX-XXXXXXX or +92-3XX-XXXXXXX" />
               <datalist id="customerPhonesList"></datalist>
+            </div>
+            <div>
+              <label class="field-label">Sender Role</label>
+              <select id="senderRoleSelect" class="msg-textarea" style="padding:8px 10px;">
+                <option value="customer">Customer</option>
+                <option value="operator">Operator</option>
+                <option value="owner">Owner</option>
+                <option value="provider">Provider / Supplier</option>
+                <option value="donor">Donor / Wholesaler</option>
+              </select>
             </div>
             <div>
               <label class="field-label">Payment Mode</label>
@@ -191,8 +204,39 @@
         </section>
       </div>
 
-      <!-- VIEW 4: CUSTOMERS & DAILY SALES / CREDIT LEDGER -->
+      <!-- VIEW 4: CUSTOMERS, WHATSAPP STAKEHOLDER DIRECTORY & LEDGER -->
       <div class="view-panel" id="view-customers">
+        <section class="card" style="margin-bottom: 18px;">
+          <div class="card-head">
+            <div>
+              <h2>Verified WhatsApp Stakeholder Directory (Customers · Operators · Owner · Donors · Providers)</h2>
+              <p class="card-sub">Strict gate: invalid carrier numbers and numbers marked 'no_whatsapp' are blocked automatically.</p>
+            </div>
+          </div>
+          <div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:12px;">
+            <input type="text" id="waDirPhone" class="msg-textarea" style="flex:1;min-width:160px;padding:7px 10px;" placeholder="+92-3XX-XXXXXXX" />
+            <input type="text" id="waDirName" class="msg-textarea" style="flex:1;min-width:160px;padding:7px 10px;" placeholder="Name (e.g. Operator Ali / Donor)" />
+            <select id="waDirRole" class="msg-textarea" style="width:140px;padding:7px 10px;">
+              <option value="customer">customer</option>
+              <option value="operator">operator</option>
+              <option value="owner">owner</option>
+              <option value="provider">provider</option>
+              <option value="donor">donor</option>
+            </select>
+            <select id="waDirStatus" class="msg-textarea" style="width:160px;padding:7px 10px;">
+              <option value="active">Active WhatsApp</option>
+              <option value="no_whatsapp">No WhatsApp Account</option>
+            </select>
+            <button type="button" class="pill-btn pill-btn--primary" id="addWaDirBtn">Save Stakeholder</button>
+          </div>
+          <div class="table-wrap">
+            <table class="data-table">
+              <thead><tr><th>Phone</th><th>Name</th><th>Role</th><th>WhatsApp Account Status</th><th>Toggle</th></tr></thead>
+              <tbody id="waDirectoryBody"></tbody>
+            </table>
+          </div>
+        </section>
+
         <div class="two-col-grid">
           <section class="card">
             <div class="card-head"><h2>Customer Profiles &amp; Editable Credit Limits</h2></div>

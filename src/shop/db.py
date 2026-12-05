@@ -35,7 +35,16 @@ CREATE TABLE IF NOT EXISTS customers (
   credit_limit REAL NOT NULL DEFAULT 0,
   credit_balance REAL NOT NULL DEFAULT 0,
   is_known INTEGER NOT NULL DEFAULT 1,
+  has_whatsapp INTEGER NOT NULL DEFAULT 1,
   created_at TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS whatsapp_directory (
+  phone TEXT PRIMARY KEY,
+  name TEXT NOT NULL,
+  role TEXT NOT NULL DEFAULT 'customer',
+  whatsapp_status TEXT NOT NULL DEFAULT 'active',
+  verified_at TEXT NOT NULL
 );
 
 CREATE TABLE IF NOT EXISTS orders (
@@ -161,6 +170,11 @@ def connect(db_path=None):
     conn = sqlite3.connect(p, timeout=10.0, check_same_thread=False)
     conn.row_factory = sqlite3.Row
     conn.executescript(SCHEMA_SQL)
+    # Lightweight migration for databases created before the WhatsApp gate existed
+    cust_cols = {r["name"] for r in conn.execute("PRAGMA table_info(customers)").fetchall()}
+    if "has_whatsapp" not in cust_cols:
+        conn.execute("ALTER TABLE customers ADD COLUMN has_whatsapp INTEGER NOT NULL DEFAULT 1")
+        conn.commit()
     return conn
 
 
@@ -269,15 +283,21 @@ def upsert_customers(conn, customers, sync=True):
             "credit_limit": float(c.get("credit_limit", 0)),
             "credit_balance": float(c.get("credit_balance", 0)),
             "is_known": int(c.get("is_known", 1)),
+            "has_whatsapp": int(c.get("has_whatsapp", 1)),
             "created_at": ts,
         }
         conn.execute(
-            """INSERT INTO customers (phone, name, segment, credit_limit, credit_balance, is_known, created_at)
-               VALUES (:phone, :name, :segment, :credit_limit, :credit_balance, :is_known, :created_at)
+            """INSERT INTO customers (phone, name, segment, credit_limit, credit_balance, is_known, has_whatsapp, created_at)
+               VALUES (:phone, :name, :segment, :credit_limit, :credit_balance, :is_known, :has_whatsapp, :created_at)
                ON CONFLICT(phone) DO UPDATE SET
                  name=excluded.name, segment=excluded.segment, credit_limit=excluded.credit_limit,
-                 credit_balance=excluded.credit_balance, is_known=excluded.is_known""",
+                 credit_balance=excluded.credit_balance, is_known=excluded.is_known, has_whatsapp=excluded.has_whatsapp""",
             crec,
+        )
+        conn.execute(
+            """INSERT OR REPLACE INTO whatsapp_directory (phone, name, role, whatsapp_status, verified_at)
+               VALUES (?, ?, 'customer', ?, ?)""",
+            (phone, crec["name"], "active" if crec["has_whatsapp"] else "no_whatsapp", ts),
         )
         cust_sync.append(crec)
 
@@ -392,6 +412,8 @@ def load_seed_file(conn, filepath):
                 upsert_catalog_items(conn, data.get("items") or data.get("catalog"))
             if data.get("customers"):
                 upsert_customers(conn, data["customers"])
+            if data.get("stakeholders"):
+                upsert_stakeholder_directory(conn, data["stakeholders"])
         return
 
     if ext in (".csv", ".tsv"):
@@ -518,3 +540,33 @@ def update_customer_realtime(conn, phone, name=None, segment=None, credit_limit=
     updated = get_customer(conn, p)
     supabase_sync.async_upsert("customers", [updated], "phone")
     return updated
+
+
+def upsert_stakeholder_directory(conn, entries, sync=True):
+    """Register or update WhatsApp-verified status for customers, operators, owners, donors, and providers."""
+    sync_rows = []
+    ts = now_iso()
+    for e in entries:
+        p = normalize_phone(e["phone"])
+        rec = {
+            "phone": p,
+            "name": str(e.get("name") or p).strip(),
+            "role": str(e.get("role") or "customer").strip().lower(),
+            "whatsapp_status": str(e.get("whatsapp_status") or "active").strip().lower(),
+            "verified_at": e.get("verified_at") or ts,
+        }
+        conn.execute(
+            """INSERT INTO whatsapp_directory (phone, name, role, whatsapp_status, verified_at)
+               VALUES (:phone, :name, :role, :whatsapp_status, :verified_at)
+               ON CONFLICT(phone) DO UPDATE SET
+                 name=excluded.name, role=excluded.role, whatsapp_status=excluded.whatsapp_status, verified_at=excluded.verified_at""",
+            rec,
+        )
+        # Keep customers.has_whatsapp in sync if customer exists
+        has_wa = 0 if rec["whatsapp_status"] in ("no_whatsapp", "inactive", "unregistered", "blocked") else 1
+        conn.execute("UPDATE customers SET has_whatsapp = ? WHERE phone = ?", (has_wa, p))
+        sync_rows.append(rec)
+    conn.commit()
+    if sync:
+        supabase_sync.async_upsert("whatsapp_directory", sync_rows, "phone")
+    return sync_rows

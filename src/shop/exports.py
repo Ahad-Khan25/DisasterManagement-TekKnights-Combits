@@ -235,6 +235,7 @@ def build_dashboard_state(conn):
 
     ledger = [dict(lr) for lr in conn.execute("SELECT * FROM ledger_entries ORDER BY id DESC LIMIT 100").fetchall()]
     corrections = [dict(cr) for cr in conn.execute("SELECT * FROM owner_corrections ORDER BY id DESC LIMIT 30").fetchall()]
+    wa_dir = [dict(wr) for wr in conn.execute("SELECT * FROM whatsapp_directory ORDER BY role, name").fetchall()]
 
     return {
         "summary": get_daily_summary(conn),
@@ -244,6 +245,7 @@ def build_dashboard_state(conn):
         "decision_queue": decisions,
         "catalog": cat,
         "customers": list(cust_map.values()),
+        "whatsapp_directory": wa_dir,
         "ledger": ledger,
         "corrections": corrections,
         "traces": traces,

@@ -26,7 +26,16 @@ CREATE TABLE IF NOT EXISTS customers (
   credit_limit NUMERIC NOT NULL DEFAULT 0,
   credit_balance NUMERIC NOT NULL DEFAULT 0,
   is_known INTEGER NOT NULL DEFAULT 1,
+  has_whatsapp INTEGER NOT NULL DEFAULT 1,
   created_at TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS whatsapp_directory (
+  phone TEXT PRIMARY KEY,
+  name TEXT NOT NULL,
+  role TEXT NOT NULL DEFAULT 'customer',
+  whatsapp_status TEXT NOT NULL DEFAULT 'active',
+  verified_at TEXT NOT NULL
 );
 
 CREATE TABLE IF NOT EXISTS orders (
@@ -118,4 +127,5 @@ ALTER TABLE customer_preferences DISABLE ROW LEVEL SECURITY;
 ALTER TABLE owner_corrections DISABLE ROW LEVEL SECURITY;
 ALTER TABLE ledger_entries DISABLE ROW LEVEL SECURITY;
 ALTER TABLE risk_events DISABLE ROW LEVEL SECURITY;
+ALTER TABLE whatsapp_directory DISABLE ROW LEVEL SECURITY;
 
