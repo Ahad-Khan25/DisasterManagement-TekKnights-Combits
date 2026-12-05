@@ -33,10 +33,11 @@ def _upsert_worker(table, rows, conflict_col):
     payload = json.dumps(rows if isinstance(rows, list) else [rows]).encode("utf-8")
     headers = {
         "apikey": cfg["key"],
-        "Authorization": f"Bearer {cfg['key']}",
         "Content-Type": "application/json",
         "Prefer": "resolution=merge-duplicates,return=minimal",
     }
+    if not cfg["key"].startswith("sb_publishable_"):
+        headers["Authorization"] = f"Bearer {cfg['key']}"
     req = urllib.request.Request(endpoint, data=payload, headers=headers, method="POST")
     try:
         with urllib.request.urlopen(req, timeout=2.5) as _:

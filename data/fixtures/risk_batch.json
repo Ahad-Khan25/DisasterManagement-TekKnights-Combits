@@ -1,0 +1,38 @@
+{
+  "scenarios": [
+    {
+      "id": "RISK-1-HOUSEHOLD-SANITY",
+      "phone": "+92-300-5550192",
+      "text": "500 kg cheeni bhej dein",
+      "expected_risk": "quantity_sanity",
+      "expected_substring": "did you mean 5 kg"
+    },
+    {
+      "id": "RISK-2-DUPLICATE-90S",
+      "phone": "+92-300-5550192",
+      "text": "2 kg Super Kernel Basmati Rice bhej dein",
+      "delay_seconds": 90,
+      "expected_risk": "duplicate_order"
+    },
+    {
+      "id": "RISK-3-NEW-NUMBER-HIGH-CREDIT",
+      "phone": "+92-321-9988776",
+      "text": "60 kg Super Kernel Basmati Rice udhaar khata mein likh dein",
+      "payment_mode": "credit",
+      "expected_total_rs": 18000,
+      "expected_risk": "new_number_credit"
+    },
+    {
+      "id": "RISK-4-COMPLAINT-TO-OWNER",
+      "phone": "+92-300-5550192",
+      "text": "Kal wale anday kharab niklay thay",
+      "expected_risk": "complaint"
+    },
+    {
+      "id": "RISK-5-UNIT-CONFLICT",
+      "phone": "+92-300-5550192",
+      "text": "2 anday vs 2 dozen anday",
+      "expected_risk": "unit_conflict"
+    }
+  ]
+}

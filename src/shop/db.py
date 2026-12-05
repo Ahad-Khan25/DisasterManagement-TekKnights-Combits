@@ -384,7 +384,8 @@ def seed_from_directory(seed_dir="data/seed", db_path=None, reset=True):
     cat_json = os.path.join(seed_dir, "catalog.json")
     cat_csv = os.path.join(seed_dir, "catalog.csv")
     if os.path.exists(cat_json):
-        data = json.load(open(cat_json, encoding="utf-8"))
+        with open(cat_json, encoding="utf-8") as f:
+            data = json.load(f)
         upsert_catalog_items(conn, data if isinstance(data, list) else data.get("items", []))
     elif os.path.exists(cat_csv):
         with open(cat_csv, encoding="utf-8", newline="") as f:
@@ -393,7 +394,8 @@ def seed_from_directory(seed_dir="data/seed", db_path=None, reset=True):
     cust_json = os.path.join(seed_dir, "customers.json")
     cust_csv = os.path.join(seed_dir, "customers.csv")
     if os.path.exists(cust_json):
-        data = json.load(open(cust_json, encoding="utf-8"))
+        with open(cust_json, encoding="utf-8") as f:
+            data = json.load(f)
         upsert_customers(conn, data if isinstance(data, list) else data.get("customers", []))
     elif os.path.exists(cust_csv):
         with open(cust_csv, encoding="utf-8", newline="") as f:
