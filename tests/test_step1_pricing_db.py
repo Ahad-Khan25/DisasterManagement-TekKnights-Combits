@@ -6,12 +6,14 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, ROOT)
 
 from src.shop import db, pricing, supabase_sync, units
+from tests._seed_helper import TEST_PHONE, seed_test_contacts
 
 
 class TestStep1ShopFoundation(unittest.TestCase):
     def setUp(self):
         self.tmp_db = tempfile.NamedTemporaryFile(suffix=".db", delete=False).name
         self.conn = db.seed_from_directory(os.path.join(ROOT, "data/seed"), db_path=self.tmp_db, reset=True)
+        seed_test_contacts(self.conn)
         self.cat = {r["sku"]: r for r in db.get_catalog(self.conn)}
         self.all_cat = list(self.cat.values())
 
@@ -55,10 +57,10 @@ class TestStep1ShopFoundation(unittest.TestCase):
         self.assertEqual(p_bulk["discount_applied"], 200.0)
         self.assertEqual(p_bulk["line_total"], 3000.0)
 
-        # Customer Tariq (+92-300-5550192): limit 5000, balance 1200 -> 3500 credit OK, 4000 credit exceeds by 200
-        tariq = db.get_customer(self.conn, "+92-300-5550192")
-        self.assertTrue(pricing.check_credit_eligibility(tariq, 3500.0, "credit")["ok"])
-        over = pricing.check_credit_eligibility(tariq, 4000.0, "credit")
+        # Seeded test customer: limit 5000, balance 1200 -> 3500 credit OK, 4000 credit exceeds by 200
+        cust = db.get_customer(self.conn, TEST_PHONE)
+        self.assertTrue(pricing.check_credit_eligibility(cust, 3500.0, "credit")["ok"])
+        over = pricing.check_credit_eligibility(cust, 4000.0, "credit")
         self.assertFalse(over["ok"])
         self.assertEqual(over["risk_type"], "credit_limit_exceeded")
 

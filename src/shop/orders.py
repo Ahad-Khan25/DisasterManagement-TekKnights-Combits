@@ -122,10 +122,17 @@ def create_or_draft_order(conn, phone, extracted_items, raw_text="", payment_mod
     cust = db.get_customer(conn, norm_p)
     pmode = guardrails.detect_payment_mode(raw_text, payment_mode)
 
+    if not (raw_text or "").strip() and not extracted_items:
+        msg = "No clear speech or text was detected in that voice note / photo. Please speak clearly near the microphone or upload a clearer list photo."
+        return {"status": "empty_input", "reply": msg, "question": msg, "order": None, "lines": []}
+
     # 1. Complaint / out-of-scope check
     comp = guardrails.check_complaint_or_out_of_scope(raw_text, extracted_items)
     if comp and not extracted_items:
-        rid = guardrails.record_risk_event(conn, norm_p, comp["risk_type"], comp["severity"], comp["reply"], {"raw_text": raw_text})
+        rid = guardrails.record_risk_event(
+            conn, norm_p, comp["risk_type"], comp["severity"], comp["reason"],
+            {"raw_text": raw_text, "customer_reply_sent": comp["reply"]},
+        )
         return {"status": "routed_to_owner", "risk_event_id": rid, "reply": comp["reply"], "risk_type": comp["risk_type"], "order": None}
 
     # 2. Whole-order "same as last time" check
@@ -386,7 +393,15 @@ def create_or_draft_order(conn, phone, extracted_items, raw_text="", payment_mod
     if primary_issue:
         guardrails.record_risk_event(
             conn, norm_p, primary_issue["risk_type"], primary_issue.get("severity", "medium"),
-            pending_q, primary_issue, order_id=oid,
+            pending_q,
+            {
+                **primary_issue,
+                "raw_text": raw_text,
+                "grand_total": grand_total,
+                "payment_mode": pmode,
+                "items_summary": [f"{dl['qty']:g} {dl['unit']} {dl['item_name']} (Rs {dl['line_total']:,.0f})" for dl in draft_lines],
+            },
+            order_id=oid,
         )
     elif status == "confirmed":
         _post_ledger_and_credit(conn, orec, grand_total)

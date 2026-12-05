@@ -9,6 +9,7 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, ROOT)
 
 from src.shop import db, orders, pipeline
+from tests._seed_helper import TEST_PHONE, seed_test_contacts
 
 
 def _create_handwritten_list_png(path, lines):
@@ -48,7 +49,8 @@ class TestStep4MultiModalPipeline(unittest.TestCase):
     def setUp(self):
         self.tmp_db = tempfile.NamedTemporaryFile(suffix=".db", delete=False).name
         self.conn = db.seed_from_directory(os.path.join(ROOT, "data/seed"), db_path=self.tmp_db, reset=True)
-        with open(os.path.join(ROOT, "data/fixtures/tariq_scenarios.json"), encoding="utf-8") as f:
+        seed_test_contacts(self.conn)
+        with open(os.path.join(ROOT, "data/fixtures/order_scenarios.json"), encoding="utf-8") as f:
             self.scen = json.load(f)
 
     def tearDown(self):
@@ -61,8 +63,12 @@ class TestStep4MultiModalPipeline(unittest.TestCase):
                     pass
 
     def test_01_mixed_text_confirm_edit_and_trace(self):
-        phone = self.scen["customer_phone"]
-        r1 = pipeline.process_message(self.conn, phone, text=self.scen["voice_transcript"], payment_mode="credit")
+        phone = TEST_PHONE
+        r1 = pipeline.process_message(
+            self.conn, phone,
+            text="2 kg chawal, dedh dozen anday, aur wohi doodh jo pichli baar liya tha.",
+            payment_mode="credit",
+        )
         self.assertIn("roman_ur", r1["detected_lang"])
         self.assertEqual(len(r1["extracted_items"]), 3)
         self.assertEqual(r1["outcome"]["status"], "needs_clarification")
@@ -91,14 +97,14 @@ class TestStep4MultiModalPipeline(unittest.TestCase):
         img_p = os.path.join(ROOT, "data/fixtures/sample_handwritten_list.png")
         _create_handwritten_list_png(img_p, ["2 kg Basmati Rice", "1 paao cheeni", "1 dozen anday"])
 
-        res_img = pipeline.process_message(self.conn, "+92-300-5550192", file_path=img_p)
+        res_img = pipeline.process_message(self.conn, TEST_PHONE, file_path=img_p)
         self.assertEqual(res_img["input_type"], "handwritten_photo")
         self.assertGreaterEqual(len(res_img["extracted_items"]), 2)
         self.assertEqual(res_img["outcome"]["status"], "confirmed")
 
         wav_p = os.path.join(ROOT, "data/fixtures/sample_voice_order.wav")
         if _create_spoken_wav(wav_p, "Please send 3 kg sugar and 2 packs Tarang milk"):
-            res_aud = pipeline.process_message(self.conn, "+92-300-5550192", file_path=wav_p)
+            res_aud = pipeline.process_message(self.conn, TEST_PHONE, file_path=wav_p)
             self.assertEqual(res_aud["input_type"], "voice_note")
             self.assertGreaterEqual(len(res_aud["extracted_items"]), 1)
 

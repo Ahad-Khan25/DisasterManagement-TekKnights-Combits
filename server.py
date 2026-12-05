@@ -49,6 +49,10 @@ class ShopHTTPHandler(http.server.BaseHTTPRequestHandler):
             h["whatsapp_gateway"] = whatsapp_dispatch.get_gateway_status()
             return self._send(200, json.dumps(h))
 
+        if p == "/api/shop/whatsapp/webhook":
+            challenge = (qs.get("hub.challenge") or ["ok"])[0]
+            return self._send(200, challenge, "text/plain; charset=utf-8")
+
         if p == "/api/shop/whatsapp/config":
             return self._send(200, json.dumps(whatsapp_dispatch.get_gateway_status()))
 
@@ -70,7 +74,7 @@ class ShopHTTPHandler(http.server.BaseHTTPRequestHandler):
 
         if p == "/api/shop/fixtures":
             out = {}
-            for fn in ("tariq_scenarios.json", "risk_batch.json"):
+            for fn in ("order_scenarios.json", "risk_batch.json"):
                 fp = os.path.join("data/fixtures", fn)
                 if os.path.exists(fp):
                     with open(fp, encoding="utf-8") as f:
@@ -140,7 +144,59 @@ class ShopHTTPHandler(http.server.BaseHTTPRequestHandler):
     def do_POST(self):
         p = self.path.split("?")[0]
         length = int(self.headers.get("Content-Length", 0))
-        payload = json.loads(self.rfile.read(length) or b"{}")
+        raw_body = self.rfile.read(length) or b"{}"
+        ctype_in = (self.headers.get("Content-Type") or "").lower()
+        if "application/x-www-form-urlencoded" in ctype_in:
+            parsed_form = urllib.parse.parse_qs(raw_body.decode("utf-8", "ignore"))
+            payload = {k: v[0] for k, v in parsed_form.items()}
+        else:
+            try:
+                payload = json.loads(raw_body)
+            except Exception:
+                payload = {}
+
+        if p == "/api/shop/whatsapp/webhook":
+            # Real incoming WhatsApp webhook receiver (Meta Cloud API, Twilio WhatsApp, Green-API, Ultramsg)
+            in_phone, in_name, in_text = "", "", ""
+            if "entry" in payload:  # Meta Cloud API
+                val = ((((payload.get("entry") or [{}])[0].get("changes") or [{}])[0]).get("value") or {})
+                msg_obj = (val.get("messages") or [{}])[0]
+                prof = ((val.get("contacts") or [{}])[0].get("profile") or {})
+                in_phone = "+" + str(msg_obj.get("from") or "").lstrip("+")
+                in_name = prof.get("name") or ""
+                in_text = ((msg_obj.get("text") or {}).get("body") or "").strip()
+            elif "From" in payload and "Body" in payload:  # Twilio WhatsApp
+                in_phone = str(payload.get("From") or "").replace("whatsapp:", "").strip()
+                in_name = str(payload.get("ProfileName") or "").strip()
+                in_text = str(payload.get("Body") or "").strip()
+            elif "senderData" in payload:  # Green-API
+                in_phone = "+" + str((payload.get("senderData") or {}).get("sender") or "").split("@")[0].lstrip("+")
+                in_name = str((payload.get("senderData") or {}).get("senderName") or "").strip()
+                msg_d = payload.get("messageData") or {}
+                in_text = ((msg_d.get("textMessageData") or {}).get("textMessage") or (msg_d.get("extendedTextMessageData") or {}).get("text") or "").strip()
+            elif "data" in payload and isinstance(payload["data"], dict):  # Ultramsg
+                in_phone = "+" + str(payload["data"].get("from") or "").split("@")[0].lstrip("+")
+                in_name = str(payload["data"].get("pushname") or "").strip()
+                in_text = str(payload["data"].get("body") or "").strip()
+            else:
+                in_phone = str(payload.get("phone") or payload.get("from") or "").strip()
+                in_name = str(payload.get("name") or "").strip()
+                in_text = str(payload.get("text") or payload.get("message") or "").strip()
+
+            if in_phone and in_text:
+                conn = _get_shop_conn()
+                try:
+                    fmt = whatsapp_validator.validate_and_normalize_whatsapp_number(in_phone)
+                    if fmt["valid"] and in_name:
+                        db.update_customer_realtime(conn, fmt["formatted_phone"], name=in_name)
+                    res = pipeline.process_message(conn, in_phone, text=in_text, sender_role="customer")
+                    if not res.get("blocked_whatsapp") and res.get("reply"):
+                        oid = ((res.get("outcome") or {}).get("order") or {}).get("order_id") or ""
+                        whatsapp_dispatch.send_realtime_whatsapp(conn, in_phone, res["reply"], order_id=oid)
+                    return self._send(200, json.dumps({"ok": True, "result": res}, ensure_ascii=False))
+                finally:
+                    conn.close()
+            return self._send(200, '{"ok":true}')
 
         if p == "/api/shop/whatsapp/config":
             st_cfg = whatsapp_dispatch.update_runtime_gateway_config(payload)
@@ -352,15 +408,25 @@ class ShopHTTPHandler(http.server.BaseHTTPRequestHandler):
         if p == "/api/shop/customer/update":
             conn = _get_shop_conn()
             try:
+                fmt = whatsapp_validator.validate_and_normalize_whatsapp_number(payload.get("phone"))
+                if not fmt["valid"]:
+                    return self._send(200, json.dumps({"ok": False, "error": fmt["reason"], "state": exports.build_dashboard_state(conn)}, ensure_ascii=False))
+                norm_p = fmt["formatted_phone"]
                 db.update_customer_realtime(
                     conn,
-                    payload["phone"],
-                    name=payload.get("name"),
-                    segment=payload.get("segment"),
-                    credit_limit=payload.get("credit_limit"),
-                    credit_balance=payload.get("credit_balance"),
+                    norm_p,
+                    name=payload.get("name") or norm_p,
+                    segment=payload.get("segment") or "household",
+                    credit_limit=payload.get("credit_limit", 5000),
+                    credit_balance=payload.get("credit_balance", 0),
                 )
-                return self._send(200, json.dumps({"state": exports.build_dashboard_state(conn)}, ensure_ascii=False))
+                db.upsert_stakeholder_directory(conn, [{
+                    "phone": norm_p,
+                    "name": payload.get("name") or norm_p,
+                    "role": payload.get("role") or "customer",
+                    "whatsapp_status": "active",
+                }])
+                return self._send(200, json.dumps({"ok": True, "phone": norm_p, "state": exports.build_dashboard_state(conn)}, ensure_ascii=False))
             finally:
                 conn.close()
 

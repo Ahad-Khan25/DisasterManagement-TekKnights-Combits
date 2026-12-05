@@ -68,7 +68,7 @@ python server.py
 ---
 
 ## 3-Minute Live Demo Script (No Slides)
-1. **0:00 – 0:45 (Multi-Input + Memory + Substitute):** Upload `data/fixtures/sample_handwritten_list.png` (or record live voice) + click **Tariq Mixed Order** (`"2 kg chawal, dedh dozen anday, aur wohi doodh jo pichli baar liya tha"`). Show `chawal -> RICE-01` from history, `dedh dozen -> 1.5`, and `Olper's (0 stock) -> Tarang Rs 20 cheaper` prompt. Click **Accept**.
+1. **0:00 – 0:45 (Multi-Input + Memory + Substitute):** Enter a real WhatsApp customer number, upload `data/fixtures/sample_handwritten_list.png` (or record live voice), and send `"2 kg chawal, dedh dozen anday, aur wohi doodh jo pichli baar liya tha"`. Show `chawal -> RICE-01` from history, `dedh dozen -> 1.5`, and out-of-stock milk -> `Rs 20 cheaper` substitute prompt. Click **Accept**.
 2. **0:45 – 1:30 (Surgical `v2` Edit + `packed` Lock):** Send `"Make the rice 5 kg and remove the eggs"` -> show `v2` badge, eggs restored to `15 dozen` stock, `Tarang` untouched. Click **Mark Packed**, then send `"Deliver tomorrow instead"` -> show **Blocked + Owner Alert**.
 3. **1:30 – 2:15 (Risk Guardrails + Bot Learning):** Fire `500 kg cheeni` (`did you mean 5 kg?`), new-number `Rs 18,000` credit (`Decision Queue` -> 1-tap Approve), `"Kal wale anday kharab niklay thay"` (routed to owner), and save a SKU correction in **Decision Queue**.
 4. **2:15 – 3:00 (4 Exports + Trace):** Click **Invoice PDF (EN/UR)**, **WhatsApp**, **Stock CSV**, **Ledger CSV**, and open **Trace & Tokens** to show step timings, extracted JSON, risk flags, and real token counts.

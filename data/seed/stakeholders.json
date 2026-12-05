@@ -1,34 +1,3 @@
 {
-  "stakeholders": [
-    {
-      "phone": "+92-301-8800111",
-      "name": "Shop Owner (Main Desk)",
-      "role": "owner",
-      "whatsapp_status": "active"
-    },
-    {
-      "phone": "+92-312-7700222",
-      "name": "Store Floor Operator",
-      "role": "operator",
-      "whatsapp_status": "active"
-    },
-    {
-      "phone": "+92-321-6600333",
-      "name": "Wholesale Grain & Dairy Supplier",
-      "role": "provider",
-      "whatsapp_status": "active"
-    },
-    {
-      "phone": "+92-333-5500444",
-      "name": "Wholesale Kiryana Mart Buyer",
-      "role": "wholesaler",
-      "whatsapp_status": "active"
-    },
-    {
-      "phone": "+92-345-4400555",
-      "name": "SMS-Only Supplier (No WhatsApp)",
-      "role": "provider",
-      "whatsapp_status": "no_whatsapp"
-    }
-  ]
+  "stakeholders": []
 }

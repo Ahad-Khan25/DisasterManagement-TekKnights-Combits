@@ -226,6 +226,31 @@ pre{font:13px/1.55 ui-monospace,SFMono-Regular,Menlo,monospace;white-space:pre-w
 .side-tools{display:flex;gap:6px;flex-wrap:wrap;margin-top:4px}
 .side-tools button,.side-tools label{flex:1;font-size:12px;padding:6px 8px;border-radius:7px;background:#ffffff14;color:#def3ea;border:1px solid #ffffff28;text-align:center;cursor:pointer}
 .side-tools button:hover,.side-tools label:hover{background:var(--g)}
+.cust-tabs{display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-bottom:12px}
+.cust-pill{background:var(--c);color:var(--t);border:1px solid var(--bd);border-radius:99px;padding:6px 14px;font-size:13.5px;font-weight:600;cursor:pointer;display:inline-flex;align-items:center;gap:6px}
+.cust-pill.active{background:var(--g);color:#fff;border-color:var(--g);box-shadow:0 4px 10px #0f6b4a33}
+.cust-pill-new{background:#ecfdf5;color:var(--g);border:1px dashed var(--g);border-radius:99px;padding:6px 13px;font-size:13px;font-weight:700;cursor:pointer}
+
+/* Operator WhatsApp Web Split-Pane Live Console */
+.wa-desk{padding:0;display:grid;grid-template-columns:255px 1fr;min-height:430px;overflow:hidden;border:1px solid #bcd4c8}
+.wa-sidebar{border-right:1px solid var(--bd);background:#f8fafc;display:flex;flex-direction:column}
+.wa-side-hd{background:#075e54;color:#fff;padding:12px 14px;font-weight:700;font-size:14.5px;display:flex;justify-content:space-between;align-items:center}
+.wa-quick-add{padding:8px;border-bottom:1px solid var(--bd);display:flex;flex-direction:column;gap:5px;background:#fff}
+.wa-quick-add input{padding:6px 9px;font-size:12.5px;border-radius:7px}
+.wa-contacts{flex:1;overflow-y:auto;max-height:310px}
+.wa-c-row{display:flex;gap:9px;align-items:center;padding:10px 12px;border-bottom:1px solid #eef2f6;cursor:pointer;transition:.15s}
+.wa-c-row:hover{background:#eefaf4}
+.wa-c-row.active{background:#dcfce7;border-left:4px solid #075e54}
+.wa-av{width:34px;height:34px;border-radius:50%;background:#0f6b4a;color:#fff;display:grid;place-items:center;font-weight:700;font-size:13px;flex-shrink:0}
+.wa-c-meta{min-width:0;flex:1}
+.wa-c-meta b{display:block;font-size:13.5px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.wa-c-meta small{display:block;font-size:11.5px;color:var(--m);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.wa-main{display:flex;flex-direction:column;min-width:0;background:#efeae2}
+.wa-main .ph{background:#075e54}
+.wa-main .msgs{background:#efeae2;flex:1;height:300px}
+.wa-main .inp{background:#f0f2f5}
+.wa-main .qk{background:#f0f2f5}
+@media(max-width:760px){.wa-desk{grid-template-columns:1fr}.wa-sidebar{max-height:210px}}
 
 footer{text-align:center;color:var(--m);font-size:14px;padding:14px}
 .print-only{display:none}

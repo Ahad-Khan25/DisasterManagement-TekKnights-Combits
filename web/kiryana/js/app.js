@@ -3,15 +3,29 @@ const $ = s => document.querySelector(s), $$ = s => [...document.querySelectorAl
 let APP = {
   state: null,
   fixtures: null,
+  activePhone: '',
+  threads: {},
+  sessionContacts: [],
   selectedOrderId: null,
   pendingVoiceB64: null,
   pendingVoiceName: null,
+  pendingVoiceTranscript: '',
   pendingPhotoB64: null,
   pendingPhotoName: null,
   mediaRecorder: null,
   audioChunks: [],
   lastChangedSkus: []
 };
+
+function normalizeClientPhone(raw) {
+  const s = String(raw || '').trim();
+  if (!s) return '';
+  const d = s.replace(/[^\d+]/g, '');
+  if (/^03\d{9}$/.test(d)) return `+92-${d.slice(1, 4)}-${d.slice(4)}`;
+  const digits = d.replace(/\D/g, '');
+  if (/^923\d{9}$/.test(digits)) return `+92-${digits.slice(2, 5)}-${digits.slice(5)}`;
+  return s;
+}
 
 function esc(s) {
   return String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -77,14 +91,38 @@ function compressImageToBase64(file, maxDim = 960) {
   });
 }
 
-const say = (html, cls = '') => {
-  const d = document.createElement('div');
-  d.className = 'm ' + cls;
-  d.innerHTML = html;
+function getActiveThreadKey() {
+  return normalizeClientPhone(APP.activePhone || $('#active-phone')?.value || '') || '__unselected__';
+}
+
+function renderChatThread() {
   const box = $('#msgs');
-  if (box) {
-    box.append(d);
-    box.scrollTop = 1e9;
+  if (!box) return;
+  const key = getActiveThreadKey();
+  if (key === '__unselected__') {
+    box.innerHTML = '<div class="m">Enter a real customer WhatsApp number above (e.g. <b>03XX-XXXXXXX</b>) and click <b>+ Add / Switch</b> to start an isolated chat session.</div>';
+    return;
+  }
+  if (!APP.threads[key] || !APP.threads[key].length) {
+    const cust = (APP.state?.customers || []).find(c => c.phone === key);
+    const dir = (APP.state?.whatsapp_directory || []).find(w => w.phone === key);
+    const sess = APP.sessionContacts.find(x => x.phone === key);
+    const nm = cust?.name || dir?.name || sess?.name || key;
+    APP.threads[key] = [{
+      html: `Assalam o Alaikum <b>${esc(nm)}</b> (${esc(key)})! Isolated chat active — send your order via text, voice note, or handwritten photo.`,
+      cls: ''
+    }];
+  }
+  box.innerHTML = APP.threads[key].map(m => `<div class="m ${m.cls || ''}">${m.html}</div>`).join('');
+  box.scrollTop = 1e9;
+}
+
+const say = (html, cls = '', forPhone = null) => {
+  const key = forPhone ? normalizeClientPhone(forPhone) : getActiveThreadKey();
+  if (!APP.threads[key]) APP.threads[key] = [];
+  APP.threads[key].push({ html, cls });
+  if (key === getActiveThreadKey()) {
+    renderChatThread();
   }
 };
 
@@ -183,7 +221,8 @@ async function checkWhatsAppLive() {
     }
     const cust = (APP.state?.customers || []).find(c => c.phone === normPh || c.phone === phone);
     const dir = (APP.state?.whatsapp_directory || []).find(w => w.phone === normPh || w.phone === phone);
-    const nm = cust?.name || dir?.name || 'New / Unregistered Sender';
+    const sess = APP.sessionContacts.find(x => x.phone === normPh);
+    const nm = cust?.name || dir?.name || sess?.name || ($('#active-name')?.value || '').trim() || 'Customer';
     $('#chat-header-title').textContent = `${nm} · ${normPh}`;
   } catch (e) {
     badge.className = 'wa-badge wa-bad';
@@ -191,45 +230,243 @@ async function checkWhatsAppLive() {
   }
 }
 
+async function switchToCustomer(rawPhone, rawName = '', role = 'customer', persistToDb = false) {
+  const norm = normalizeClientPhone(rawPhone);
+  if (!norm) return;
+  if (persistToDb) {
+    const uRes = await apiPost('/api/shop/customer/update', {
+      phone: norm,
+      name: rawName || norm,
+      role
+    });
+    if (uRes && uRes.ok === false) {
+      alert(`Invalid WhatsApp Number: ${uRes.error}`);
+      return;
+    }
+    if (uRes?.state) APP.state = uRes.state;
+  }
+
+  APP.activePhone = norm;
+  APP.selectedOrderId = null;
+  APP.lastChangedSkus = [];
+
+  if (!APP.sessionContacts.some(x => x.phone === norm)) {
+    APP.sessionContacts.push({ phone: norm, name: rawName || norm, role });
+  } else if (rawName) {
+    const found = APP.sessionContacts.find(x => x.phone === norm);
+    if (found) found.name = rawName;
+  }
+
+  $('#active-phone').value = norm;
+  if ($('#active-name')) {
+    const cust = (APP.state?.customers || []).find(c => c.phone === norm);
+    $('#active-name').value = rawName || (cust?.name && cust.name !== norm ? cust.name : '');
+  }
+  $('#active-role').value = role || 'customer';
+  if ($('#wa-send-phone')) $('#wa-send-phone').value = norm;
+
+  await checkWhatsAppLive();
+  renderChatThread();
+  if (APP.state) renderAll(APP.state);
+}
+
 $('#active-phone').addEventListener('input', () => {
   if ($('#wa-send-phone')) $('#wa-send-phone').value = $('#active-phone').value;
   checkWhatsAppLive();
 });
+$('#active-phone').addEventListener('keydown', e => {
+  if (e.key === 'Enter') $('#btn-switch-cust')?.click();
+});
 $('#active-role').addEventListener('change', checkWhatsAppLive);
 
-// Populate Stakeholder Quick Selector
-function renderStakeholderSelector() {
-  const sel = $('#stakeholder-pick');
-  if (!sel || !APP.state) return;
-  const curVal = $('#active-phone').value;
-  const opts = [];
-  (APP.state.customers || []).forEach(c => {
-    opts.push({ phone: c.phone, role: 'customer', label: `👤 ${c.name} (${c.phone})` });
-  });
-  (APP.state.whatsapp_directory || []).forEach(w => {
-    if (!opts.some(o => o.phone === w.phone)) {
-      const tag = w.whatsapp_status === 'no_whatsapp' ? ' [NO-WA]' : '';
-      opts.push({ phone: w.phone, role: w.role, label: `📱 [${w.role}] ${w.name}${tag}` });
+if ($('#btn-switch-cust')) {
+  $('#btn-switch-cust').onclick = async () => {
+    const nm = ($('#active-name')?.value || '').trim();
+    const ph = ($('#active-phone').value || '').trim();
+    const rl = $('#active-role').value || 'customer';
+    if (!nm) {
+      alert('Please enter the Customer Full Name.');
+      $('#active-name')?.focus();
+      return;
     }
-  });
-  const newRisk = (APP.fixtures?.risk_batch?.scenarios || []).find(s => s.expected_risk === 'new_number_credit');
-  if (newRisk && !opts.some(o => o.phone === newRisk.phone)) {
-    opts.push({ phone: newRisk.phone, role: 'customer', label: `🆕 Unknown Caller (${newRisk.phone})` });
+    if (!ph) {
+      alert('Please enter a valid mobile WhatsApp number (e.g. 03XX-XXXXXXX).');
+      $('#active-phone').focus();
+      return;
+    }
+    await switchToCustomer(ph, nm, rl, true);
+  };
+}
+
+function openNewCustomerModal() {
+  const m = $('#new-cust-modal');
+  if (!m) return;
+  m.style.display = 'grid';
+  if ($('#modal-cust-name')) {
+    $('#modal-cust-name').value = '';
+    setTimeout(() => $('#modal-cust-name').focus(), 40);
   }
-  opts.push({ phone: '051-2223344', role: 'customer', label: '⛔ Landline Test (051-2223344)' });
+  if ($('#modal-cust-phone')) $('#modal-cust-phone').value = '';
+}
 
-  sel.innerHTML = opts.map((o, i) => `<option value="${i}">${esc(o.label)}</option>`).join('');
-  const matchIdx = opts.findIndex(o => o.phone === curVal);
-  if (matchIdx >= 0) sel.value = String(matchIdx);
+function closeNewCustomerModal() {
+  const m = $('#new-cust-modal');
+  if (m) m.style.display = 'none';
+}
 
-  sel.onchange = () => {
-    const picked = opts[+sel.value];
-    if (picked) {
-      $('#active-phone').value = picked.phone;
-      $('#active-role').value = picked.role;
-      checkWhatsAppLive();
-      renderInvoicePanel();
+if ($('#btn-new-cust-chat')) $('#btn-new-cust-chat').onclick = openNewCustomerModal;
+if ($('#btn-close-cust-modal')) $('#btn-close-cust-modal').onclick = closeNewCustomerModal;
+if ($('#btn-cancel-cust-modal')) $('#btn-cancel-cust-modal').onclick = closeNewCustomerModal;
+if ($('#btn-confirm-cust-modal')) {
+  $('#btn-confirm-cust-modal').onclick = async () => {
+    const nm = ($('#modal-cust-name')?.value || '').trim();
+    const ph = ($('#modal-cust-phone')?.value || '').trim();
+    const seg = $('#modal-cust-segment')?.value || 'household';
+    if (!nm) {
+      alert('Please enter the Customer Full Name.');
+      $('#modal-cust-name')?.focus();
+      return;
     }
+    if (!ph) {
+      alert('Please enter a valid WhatsApp mobile number (e.g. 03XX-XXXXXXX).');
+      $('#modal-cust-phone')?.focus();
+      return;
+    }
+    const uRes = await apiPost('/api/shop/customer/update', {
+      phone: ph,
+      name: nm,
+      segment: seg,
+      credit_limit: seg === 'wholesale' ? 25000 : 5000,
+      credit_balance: 0,
+      role: 'customer'
+    });
+    if (uRes && uRes.ok === false) {
+      alert(`Invalid WhatsApp Number: ${uRes.error}`);
+      return;
+    }
+    if (uRes?.state) APP.state = uRes.state;
+    closeNewCustomerModal();
+    await switchToCustomer(uRes?.phone || ph, nm, 'customer', false);
+  };
+}
+
+// Render 1-Click Customer Switcher Pills above Intake & Chat
+function renderStakeholderSelector() {
+  const contacts = [];
+  (APP.state?.customers || []).forEach(c => {
+    contacts.push({ phone: c.phone, name: c.name || c.phone, role: 'customer' });
+  });
+  (APP.state?.whatsapp_directory || []).forEach(w => {
+    if (w.whatsapp_status === 'active' && !contacts.some(x => x.phone === w.phone)) {
+      contacts.push({ phone: w.phone, name: w.name || w.phone, role: w.role || 'customer' });
+    }
+  });
+  APP.sessionContacts.forEach(s => {
+    if (!contacts.some(x => x.phone === s.phone)) contacts.push(s);
+  });
+
+  const cur = normalizeClientPhone(APP.activePhone || $('#active-phone')?.value || '');
+  const pillsOnly = contacts.map(c => {
+    const isAct = c.phone === cur;
+    const disp = c.name && c.name !== c.phone ? `${c.name} · ${c.phone}` : c.phone;
+    return `<button type="button" class="cust-pill ${isAct ? 'active' : ''}" data-cph="${esc(c.phone)}" data-cnm="${esc(c.name)}" data-crl="${esc(c.role)}">🟢 ${esc(disp)}</button>`;
+  }).join('');
+  const addNewPill = `<button type="button" class="cust-pill-new" data-add-new="1">+ Add New Customer (Name &amp; #)</button>`;
+
+  ['#cust-tabs-top', '#cust-tabs-chat'].forEach(sel => {
+    const box = $(sel);
+    if (!box) return;
+    box.innerHTML = (contacts.length ? pillsOnly : '<span class="muted" style="font-size:13px">No customers added yet —</span> ') + addNewPill;
+    box.querySelectorAll('.cust-pill').forEach(btn => {
+      btn.onclick = () => switchToCustomer(btn.dataset.cph, btn.dataset.cnm, btn.dataset.crl, false);
+    });
+    const addBtn = box.querySelector('[data-add-new]');
+    if (addBtn) addBtn.onclick = openNewCustomerModal;
+  });
+
+  // Also populate Left-Pane Operator WhatsApp Contact Sidebar (#wa-contact-list)
+  const sideList = $('#wa-contact-list');
+  if (sideList) {
+    if (!contacts.length) {
+      sideList.innerHTML = '<div style="padding:14px;font-size:12.5px;color:var(--m)">Enter <b>Customer Name</b> &amp; <b>WhatsApp #</b> above and click <b>+ Add</b> to start an isolated chat.</div>';
+    } else {
+      sideList.innerHTML = contacts.map(c => {
+        const isAct = c.phone === cur;
+        const initials = String(c.name || 'C').replace(/[^A-Za-z0-9]/g, '').slice(0, 2).toUpperCase() || 'WA';
+        const latestOrd = (APP.state?.orders || []).find(o => o.phone === c.phone);
+        const subLine = latestOrd ? `${latestOrd.order_id} · ${latestOrd.status} (Rs ${Math.round(latestOrd.grand_total || 0)})` : c.phone;
+        return `
+          <div class="wa-c-row ${isAct ? 'active' : ''}" data-cph="${esc(c.phone)}" data-cnm="${esc(c.name)}" data-crl="${esc(c.role)}">
+            <div class="wa-av">${esc(initials)}</div>
+            <div class="wa-c-meta">
+              <b>${esc(c.name && c.name !== c.phone ? c.name : c.phone)}</b>
+              <small>${esc(subLine)}</small>
+            </div>
+          </div>
+        `;
+      }).join('');
+      sideList.querySelectorAll('.wa-c-row').forEach(row => {
+        row.onclick = () => switchToCustomer(row.dataset.cph, row.dataset.cnm, row.dataset.crl, false);
+      });
+    }
+  }
+}
+
+if ($('#btn-side-add')) {
+  $('#btn-side-add').onclick = async () => {
+    const nm = ($('#wa-side-name')?.value || '').trim();
+    const ph = ($('#wa-side-phone')?.value || '').trim();
+    if (!nm) {
+      alert('Please enter the Customer Name.');
+      $('#wa-side-name')?.focus();
+      return;
+    }
+    if (!ph) {
+      alert('Please enter a valid WhatsApp number (03XX-XXXXXXX).');
+      $('#wa-side-phone')?.focus();
+      return;
+    }
+    $('#wa-side-phone').value = '';
+    $('#wa-side-name').value = '';
+    await switchToCustomer(ph, nm, 'customer', true);
+  };
+}
+if ($('#wa-side-phone')) {
+  $('#wa-side-phone').addEventListener('keydown', e => {
+    if (e.key === 'Enter') $('#btn-side-add')?.click();
+  });
+}
+
+function openDockedOperatorWhatsApp(targetUrl) {
+  const w = 480, h = Math.min(860, window.screen.availHeight - 60);
+  const left = Math.max(0, window.screen.availWidth - w - 16);
+  return window.open(targetUrl || 'https://web.whatsapp.com', 'OperatorWhatsApp', `width=${w},height=${h},left=${left},top=30,resizable=yes,scrollbars=yes`);
+}
+
+if ($('#btn-dock-real-wa')) {
+  $('#btn-dock-real-wa').onclick = () => {
+    const curPh = normalizeClientPhone(APP.activePhone || $('#active-phone')?.value || '');
+    const digits = curPh.replace(/\D/g, '');
+    const url = digits.length >= 10 ? `https://web.whatsapp.com/send?phone=${digits}` : 'https://web.whatsapp.com';
+    openDockedOperatorWhatsApp(url);
+  };
+}
+
+if ($('#btn-chat-send-real')) {
+  $('#btn-chat-send-real').onclick = async () => {
+    const ph = normalizeClientPhone(APP.activePhone || $('#active-phone')?.value || '');
+    if (!ph) {
+      alert('Select or enter a customer WhatsApp number first.');
+      return;
+    }
+    let msg = ($('#in')?.value || '').trim();
+    if (!msg) {
+      const ord = getSelectedOrder();
+      msg = ord?.whatsapp_text || 'Assalam o Alaikum! Your Kiryana Desk order is confirmed.';
+    } else {
+      $('#in').value = '';
+    }
+    await sendRealWhatsAppNow(ph, msg, APP.selectedOrderId || '', 'customer', true);
   };
 }
 
@@ -348,15 +585,19 @@ function renderStockTable(cat) {
   if ($('#corr-sku')) $('#corr-sku').innerHTML = skuOpts;
 }
 
-// Expandable Past Orders Memory Accordion
+// Expandable Past Orders Memory Accordion (Isolated to Active Customer!)
 function renderPastOrders(pastOrders) {
   const container = $('#past-orders-list');
   if (!container) return;
-  if (!pastOrders.length) {
-    container.innerHTML = '<p class="muted">No historical orders yet.</p>';
+  const curPh = normalizeClientPhone(APP.activePhone || $('#active-phone')?.value || '');
+  const filtered = curPh ? pastOrders.filter(o => o.phone === curPh) : [];
+  if (!filtered.length) {
+    container.innerHTML = curPh
+      ? `<p class="muted">No past orders for <b>${esc(curPh)}</b> yet.</p>`
+      : '<p class="muted">Select or add a customer number to view their past orders.</p>';
     return;
   }
-  container.innerHTML = pastOrders.map((ord, idx) => {
+  container.innerHTML = filtered.map((ord, idx) => {
     const lns = ord.lines || [];
     const summaryTxt = lns.map(l => `${l.qty} ${l.unit} ${l.item_name}`).join(', ').slice(0, 52);
     const total = Math.round(Number(ord.grand_total || lns.reduce((s, l) => s + Number(l.line_total || 0), 0)));
@@ -407,28 +648,27 @@ function renderPastOrders(pastOrders) {
 
   $$('.btn-repeat').forEach(btn => {
     btn.onclick = () => {
-      const ord = pastOrders[+btn.dataset.repeatIdx];
+      const ord = filtered[+btn.dataset.repeatIdx];
       if (!ord) return;
-      $('#active-phone').value = ord.phone;
-      $('#active-role').value = 'customer';
-      checkWhatsAppLive();
       const cmd = (ord.lines || []).map(l => `${l.qty} ${l.unit} ${l.item_name}`).join(', ');
       submitToBackend({ text: cmd, sourceLabel: `Memory Repeat (${ord.order_id})` });
     };
   });
 }
 
-// Dynamic Preference Bars ("chawal" ranked by customer history & owner corrections)
+// Dynamic Preference Bars ("chawal" ranked by active customer's history & owner corrections)
 function renderPreferenceBars(prefs, cat) {
   const box = $('#pref-bars');
   if (!box) return;
+  const curPh = normalizeClientPhone(APP.activePhone || $('#active-phone')?.value || '');
+  const custPrefs = curPh ? prefs.filter(p => !p.phone || p.phone === curPh) : prefs;
   const riceCat = cat.filter(c => (c.category || '').toLowerCase() === 'rice' || /rice|chawal/i.test(c.name));
   if (!riceCat.length) {
     box.innerHTML = '<p class="muted">Catalog rice items will rank here.</p>';
     return;
   }
   const scores = riceCat.map(c => {
-    const pMatch = prefs.filter(p => p.sku === c.sku).reduce((s, p) => s + Number(p.order_count || 0) * 35 + Number(p.owner_boost || 0) * 50, 0);
+    const pMatch = custPrefs.filter(p => p.sku === c.sku).reduce((s, p) => s + Number(p.order_count || 0) * 35 + Number(p.owner_boost || 0) * 50, 0);
     return { name: c.name, sku: c.sku, raw: Math.max(10, pMatch || 12) };
   });
   const sum = scores.reduce((s, x) => s + x.raw, 0) || 1;
@@ -440,9 +680,15 @@ function renderPreferenceBars(prefs, cat) {
     }).join('');
 }
 
-// Real-Time Editable Live Invoice & Stock Sync Panel
+// Real-Time Editable Live Invoice & Stock Sync Panel (Isolated to Active Customer!)
+function getCustomerOrders() {
+  const all = APP.state?.orders || [];
+  const curPh = normalizeClientPhone(APP.activePhone || $('#active-phone')?.value || '');
+  return curPh ? all.filter(o => o.phone === curPh) : [];
+}
+
 function getSelectedOrder() {
-  const orders = APP.state?.orders || [];
+  const orders = getCustomerOrders();
   if (!orders.length) return null;
   let ord = orders.find(o => o.order_id === APP.selectedOrderId);
   if (!ord) {
@@ -453,7 +699,7 @@ function getSelectedOrder() {
 }
 
 function renderInvoicePanel() {
-  const orders = APP.state?.orders || [];
+  const orders = getCustomerOrders();
   const sel = $('#active-order-select');
   if (sel) {
     if (!orders.length) {
@@ -663,7 +909,20 @@ function renderOwnerDashboard(st) {
     };
   });
 
-  // Decision Queue
+  // Decision Queue (Rich Detailed Description: Transcript + Items + Total + Exact Reason)
+  const RISK_LABELS = {
+    new_number_credit: '💳 New Customer Credit Approval',
+    credit_limit_exceeded: '💳 Credit Limit Exceeded',
+    out_of_stock_substitute: '🔄 Out-of-Stock Substitute Approval',
+    price_ambiguity: '🏷 Brand / Price Selection Needed',
+    quantity_sanity: '⚖ Large Household Quantity Check',
+    unit_conflict: '📏 Unit Clarification Needed',
+    duplicate_order: '🔁 Duplicate Order Check',
+    packed_order_edit_blocked: '📦 Edit Requested After Packing',
+    complaint: '🚨 Customer Complaint / Quality Issue',
+    out_of_scope: '💬 Unmatched / General Customer Message',
+    low_confidence: '🔎 Low OCR/Voice Confidence Check'
+  };
   const dq = st.decision_queue || [];
   $('#dq-badge').textContent = `${dq.length} Open`;
   const dqBox = $('#owner-decisions');
@@ -671,21 +930,40 @@ function renderOwnerDashboard(st) {
     dqBox.innerHTML = '<p class="muted">All clear — 0 pending risk/credit/complaint items.</p>';
   } else {
     dqBox.innerHTML = dq.map(d => {
+      const rLbl = RISK_LABELS[d.risk_type] || `[${(d.risk_type || 'APPROVAL').toUpperCase()}]`;
       const sumTxt = String(d.summary || d.question_asked || d.risk_type || '');
+      const rawMsg = String(d.raw_text || '').trim();
+      const itemsArr = d.items_summary || [];
+      const totBadge = d.grand_total != null
+        ? ` · <b style="color:var(--g)">Rs ${Math.round(Number(d.grand_total)).toLocaleString()}</b> (${esc(d.payment_mode || 'cash')})`
+        : '';
       return `
-      <div class="row">
-        <span>
-          <strong>[${esc((d.risk_type || 'RISK').toUpperCase())}] ${esc(d.customer_name)} (${esc(d.phone)})</strong>
-          ${d.order_id ? ` · <b>${esc(d.order_id)}</b>` : ''}<br>
-          <span style="color:var(--m);font-size:13.5px">${esc(sumTxt)}</span>
-        </span>
-        <span>
-          <button type="button" class="ok dq-act" data-id="${d.id}" data-act="approve">Approve / Resolve</button>
+      <div class="row" style="align-items:flex-start;padding:12px 0">
+        <div style="flex:1;min-width:240px;line-height:1.5">
+          <div>
+            <strong style="color:var(--am)">${esc(rLbl)}</strong> ·
+            <b>${esc(d.customer_name)}</b> <small>(${esc(d.phone)})</small>
+            ${d.order_id ? ` · <b>${esc(d.order_id)}</b>` : ''}${totBadge}
+          </div>
+          ${rawMsg ? `<div style="margin-top:4px;font-size:13.5px;background:var(--bg);padding:6px 10px;border-radius:7px;border-left:3px solid var(--g)">📝 <b>Customer Voice/Photo/Text:</b> “${esc(rawMsg)}”</div>` : ''}
+          ${itemsArr.length ? `<div style="margin-top:4px;font-size:13px">🛒 <b>Order Items:</b> ${itemsArr.map(x => esc(x)).join(' · ')}</div>` : ''}
+          <div style="margin-top:4px;color:var(--m);font-size:13.5px">⚠ <b>Reason / Prompt:</b> ${esc(sumTxt)}</div>
+        </div>
+        <div style="display:flex;gap:6px;flex-wrap:wrap;align-items:center">
+          <button type="button" class="b2-sm dq-chat" data-ph="${esc(d.phone)}" data-oid="${esc(d.order_id || '')}">Open Chat</button>
+          <button type="button" class="ok dq-act" data-id="${d.id}" data-act="approve">Approve / Confirm</button>
           <button type="button" class="no dq-act" data-id="${d.id}" data-act="reject">Reject</button>
-        </span>
+        </div>
       </div>`;
     }).join('');
 
+    $$('.dq-chat').forEach(btn => {
+      btn.onclick = async () => {
+        if (btn.dataset.oid) APP.selectedOrderId = btn.dataset.oid;
+        await switchToCustomer(btn.dataset.ph, '', 'customer', false);
+        switchView('overview', '#chat');
+      };
+    });
     $$('.dq-act').forEach(btn => {
       btn.onclick = async () => {
         const res = await apiPost('/api/shop/decision/resolve', { id: Number(btn.dataset.id), action: btn.dataset.act });
@@ -906,19 +1184,37 @@ function animatePipelineFinish(res) {
 
 // Core Live Backend Submission Handler (Text, Voice STT, Handwritten OCR, Chat, Quick Chips)
 async function submitToBackend({ text, filename, data_b64, fixture_media, sourceLabel, overridePhone, overrideRole, overridePay }) {
-  const phone = (overridePhone || $('#active-phone').value || '').trim();
+  const rawPh = (overridePhone || $('#active-phone').value || '').trim();
+  if (!rawPh) {
+    alert('Please enter a real WhatsApp mobile number first (e.g. 03XX-XXXXXXX) in the Active Customer bar.');
+    $('#active-phone')?.focus();
+    return;
+  }
+  const phone = normalizeClientPhone(rawPh);
   const role = overrideRole || $('#active-role').value || 'customer';
   const pay = overridePay !== undefined ? overridePay : ($('#active-pay').value || null);
+  const typedName = ($('#active-name')?.value || '').trim();
 
-  if (overridePhone) {
-    $('#active-phone').value = overridePhone;
-    if (overrideRole) $('#active-role').value = overrideRole;
+  if (APP.activePhone !== phone) {
+    APP.activePhone = phone;
+    APP.selectedOrderId = null;
+    if (!APP.sessionContacts.some(x => x.phone === phone)) {
+      APP.sessionContacts.push({ phone, name: typedName || phone, role });
+    }
+    $('#active-phone').value = phone;
+    if ($('#wa-send-phone')) $('#wa-send-phone').value = phone;
+    renderChatThread();
     checkWhatsAppLive();
+  }
+
+  // Save customer name automatically if user provided one
+  if (typedName && !(APP.state?.customers || []).some(c => c.phone === phone && c.name === typedName)) {
+    apiPost('/api/shop/customer/update', { phone, name: typedName, role }).catch(() => {});
   }
 
   const label = sourceLabel || 'WhatsApp Message';
   const dispText = text || filename || fixture_media || 'Media attachment';
-  say(`<small style="opacity:.65">[${esc(label)} · ${esc(role)}]</small><br>${esc(dispText)}`, 'u');
+  say(`<small style="opacity:.65">[${esc(label)} · ${esc(role)}]</small><br>${esc(dispText)}`, 'u', phone);
   animatePipelineStart(label, dispText);
 
   // Quick yes/no intercept if active customer is answering a pending clarification
@@ -1166,10 +1462,16 @@ $('#seed-file-in').onchange = async e => {
 
 $('#btn-reset-seed').onclick = async () => {
   const st = await apiPost('/api/shop/seed', { reset: true });
+  APP.activePhone = '';
+  APP.threads = {};
+  APP.sessionContacts = [];
   APP.selectedOrderId = null;
   APP.lastChangedSkus = [];
+  $('#active-phone').value = '';
+  if ($('#active-name')) $('#active-name').value = '';
+  if ($('#wa-send-phone')) $('#wa-send-phone').value = '';
   renderAll(st);
-  say('↻ Database reset to clean seed catalog, customers, and WhatsApp directory.');
+  renderChatThread();
 };
 
 // 4 Verified Backend Exports (PDF English, PDF Urdu/Bilingual, WhatsApp Receipt, Stock CSV, Ledger CSV)
@@ -1237,8 +1539,8 @@ async function sendRealWhatsAppNow(phone, message, orderId = '', role = 'custome
   const openDirect = forceOpenDirect !== null ? forceOpenDirect : Boolean($('#wa-open-direct')?.checked);
   const gwMode = APP.state?.whatsapp_gateway?.active_mode || 'supabase_realtime_plus_wa_direct';
   const hasCloudCarrier = ['meta_cloud_api', 'twilio_whatsapp', 'custom_gateway'].includes(gwMode);
-  // Open popup synchronously inside user click gesture so Chrome/Edge never blocks it!
-  const waPopup = (openDirect && !hasCloudCarrier) ? window.open('about:blank', '_blank') : null;
+  // Open/reuse docked OperatorWhatsApp window synchronously inside click gesture so Chrome/Edge never blocks it!
+  const waPopup = (openDirect && !hasCloudCarrier) ? openDockedOperatorWhatsApp('about:blank') : null;
 
   const resp = await apiPost('/api/shop/whatsapp/send', {
     phone,
@@ -1318,7 +1620,7 @@ if ($('#btn-save-wa-cfg')) {
   };
 }
 
-// Boot Hydration from Backend Seed & Fixtures (Zero Hardcoded Catalog / Customer Literals!)
+// Boot Hydration from Backend Seed & Fixtures (Zero Dummy Customers or Imaginary Numbers!)
 async function initApp() {
   if (window.KiryanaI18n) {
     window.KiryanaI18n.mountSwitcher('i18n-switcher');
@@ -1332,14 +1634,17 @@ async function initApp() {
   APP.fixtures = fx;
 
   const firstCust = (st.customers || [])[0];
-  const defaultPhone = firstCust?.phone || fx?.tariq_scenarios?.customer_phone || '';
+  const defaultPhone = firstCust?.phone || '';
+  APP.activePhone = defaultPhone;
   $('#active-phone').value = defaultPhone;
+  if ($('#active-name') && firstCust?.name) $('#active-name').value = firstCust.name;
   if ($('#wa-send-phone')) $('#wa-send-phone').value = defaultPhone;
   $('#active-role').value = 'customer';
 
   // Hydrate Intake Sample Text & Voice Presets Dynamically from Fixtures
-  const sampleTxt = fx?.tariq_scenarios?.voice_transcript || '';
-  const editTxt = fx?.tariq_scenarios?.edit_before_packed?.raw_text || '';
+  const scen = fx?.order_scenarios || {};
+  const sampleTxt = scen.voice_transcript || '';
+  const editTxt = scen.edit_before_packed?.raw_text || '';
   if (sampleTxt) $('#txt-intake').value = sampleTxt;
 
   const vp = $('#voice-preset');
@@ -1353,19 +1658,19 @@ async function initApp() {
     vp.innerHTML = vOpts.map(o => `<option value="${esc(o.val)}">${esc(o.lbl)}</option>`).join('');
   }
 
-  // Hydrate Quick Chat Chips Dynamically from Fixtures
+  // Hydrate Quick Chat Chips (always runs on your currently selected real customer number!)
   const qk = $('#quick-chips');
   const risks = fx?.risk_batch?.scenarios || [];
   if (qk) {
     const chips = [];
-    if (sampleTxt) chips.push({ lbl: 'Sample order', txt: sampleTxt, ph: defaultPhone });
-    if (editTxt) chips.push({ lbl: 'Edit order (v2)', txt: editTxt, ph: defaultPhone });
-    if (fx?.tariq_scenarios?.edit_after_packed?.raw_text) {
-      chips.push({ lbl: 'After-pack edit', txt: fx.tariq_scenarios.edit_after_packed.raw_text, ph: defaultPhone });
+    if (sampleTxt) chips.push({ lbl: 'Sample order', txt: sampleTxt });
+    if (editTxt) chips.push({ lbl: 'Edit order (v2)', txt: editTxt });
+    if (scen.edit_after_packed?.raw_text) {
+      chips.push({ lbl: 'After-pack edit', txt: scen.edit_after_packed.raw_text });
     }
     risks.forEach(r => {
       const shortLbl = r.expected_risk.replace(/_/g, ' ');
-      chips.push({ lbl: `⚠ ${shortLbl}`, txt: r.text, ph: r.phone, pay: r.payment_mode });
+      chips.push({ lbl: `⚠ ${shortLbl}`, txt: r.text, pay: r.payment_mode });
     });
     qk.innerHTML = chips.map((c, i) => `<button type="button" data-chip="${i}">${esc(c.lbl)}</button>`).join('');
     $$('#quick-chips button').forEach(b => {
@@ -1375,8 +1680,6 @@ async function initApp() {
           submitToBackend({
             text: c.txt,
             sourceLabel: `Quick Scenario (${c.lbl})`,
-            overridePhone: c.ph,
-            overrideRole: 'customer',
             overridePay: c.pay || null
           });
         }
@@ -1384,7 +1687,7 @@ async function initApp() {
     });
   }
 
-  // Wire clickable Risk Guard cards to live risk_batch scenarios
+  // Wire clickable Risk Guard cards to run on your currently active customer number
   $$('#risk-cards-grid .card').forEach(card => {
     card.onclick = () => {
       const r = risks[+card.dataset.riskIdx];
@@ -1393,22 +1696,19 @@ async function initApp() {
       submitToBackend({
         text: r.text,
         sourceLabel: `Risk Test (${r.expected_risk})`,
-        overridePhone: r.phone,
-        overrideRole: 'customer',
         overridePay: r.payment_mode || null
       });
     };
   });
 
   renderAll(st);
-  await checkWhatsAppLive();
+  renderChatThread();
+  if (defaultPhone) await checkWhatsAppLive();
 
-  const custName = firstCust?.name || 'Customer';
-  say(`Assalam o Alaikum <b>${esc(custName)}</b>! Send your order via text, live voice note, or handwritten list photo — or expand any past order on the right to repeat it.`);
   $('#json').textContent = JSON.stringify({
     status: 'ready',
-    engine: 'Hybrid Code Math + Local Whisper STT / RapidOCR',
-    whatsapp_gate: 'Active (blocks invalid & non-WhatsApp numbers)',
+    engine: 'Hybrid Code Math + Whisper STT / RapidOCR',
+    customer_isolation: 'Per-phone isolated chat, invoice & past-order memory',
     schema: '{ item, quantity, unit, brand, confidence }'
   }, null, 2);
 }

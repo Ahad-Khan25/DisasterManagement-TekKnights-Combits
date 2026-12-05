@@ -6,13 +6,15 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, ROOT)
 
 from src.shop import db, matcher, memory, orders
+from tests._seed_helper import TEST_PHONE, seed_test_contacts
 
 
 class TestStep3MemoryAndOrders(unittest.TestCase):
     def setUp(self):
         self.tmp_db = tempfile.NamedTemporaryFile(suffix=".db", delete=False).name
         self.conn = db.seed_from_directory(os.path.join(ROOT, "data/seed"), db_path=self.tmp_db, reset=True)
-        with open(os.path.join(ROOT, "data/fixtures/tariq_scenarios.json"), encoding="utf-8") as f:
+        seed_test_contacts(self.conn)
+        with open(os.path.join(ROOT, "data/fixtures/order_scenarios.json"), encoding="utf-8") as f:
             self.scen = json.load(f)
 
     def tearDown(self):
@@ -24,8 +26,8 @@ class TestStep3MemoryAndOrders(unittest.TestCase):
                 except OSError:
                     pass
 
-    def test_tariq_end_to_end_memory_substitute_v2_edit_realtime_and_packed_lock(self):
-        phone = self.scen["customer_phone"]
+    def test_customer_end_to_end_memory_substitute_v2_edit_realtime_and_packed_lock(self):
+        phone = TEST_PHONE
 
         # 1. Mixed voice note items: "2 kg chawal, dedh dozen anday, aur wohi doodh jo pichli baar liya tha."
         res = orders.create_or_draft_order(
@@ -37,7 +39,7 @@ class TestStep3MemoryAndOrders(unittest.TestCase):
         self.assertIn("Tarang", res["question"])
         self.assertIn("Rs 20 cheaper", res["question"])
 
-        # Verify 'chawal' resolved to RICE-01 from Tariq's purchase history (without asking!) and 'dedh dozen' = 1.5 dozen EGG-01
+        # Verify 'chawal' resolved to RICE-01 from customer's purchase history (without asking!) and 'dedh dozen' = 1.5 dozen EGG-01
         by_sku = {l["sku"]: l for l in res["lines"]}
         self.assertIn("RICE-01", by_sku)
         self.assertEqual(by_sku["RICE-01"]["qty"], 2.0)

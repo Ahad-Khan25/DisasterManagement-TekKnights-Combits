@@ -36,11 +36,29 @@ EXTRACTION_SYSTEM_PROMPT = (
 )
 
 
+PHONETIC_STT_FIXES = [
+    (r"\b(chaval|chawel|chaawal)\b", "chawal"),
+    (r"\b(andey|ande|andayy)\b", "anday"),
+    (r"\b(dudh|dood)\b", "doodh"),
+    (r"\b(cheeny|chinee)\b", "cheeni"),
+    (r"\b(dade|daidh)\b", "dedh"),
+]
+
+
+def _normalize_stt_ocr_text(raw_text):
+    s = units.clean_digits(raw_text or "")
+    # Separate glued number+unit tokens from OCR/STT like "2kg" -> "2 kg", "1dozen" -> "1 dozen"
+    s = re.sub(r"(\d+(?:\.\d+)?)\s*(kg|kilo|g|gm|paao|pao|pack|packs|dozen|darjan|dz|litre|ltr|l)\b", r"\1 \2", s, flags=re.I)
+    for pat, rep in PHONETIC_STT_FIXES:
+        s = re.sub(pat, rep, s, flags=re.I)
+    return s.strip()
+
+
 def _split_clauses(raw_text):
-    s = units.clean_digits(raw_text or "").strip()
+    s = _normalize_stt_ocr_text(raw_text)
     # Split on newlines, commas, Urdu comma, semicolons, 'aur', 'and'
     parts = re.split(r"[\n,;،]+|\s+\baur\b\s+|\s+\band\b\s+|\s+اور\s+", s, flags=re.IGNORECASE)
-    return [p.strip(" .!\"'“”•-*") for p in parts if p and p.strip(" .!\"'“”•-*")]
+    return [p.strip(" .!\"'“”•-*:") for p in parts if p and p.strip(" .!\"'“”•-*:")]
 
 
 def _detect_brand_in_clause(clause_low, catalog_rows):

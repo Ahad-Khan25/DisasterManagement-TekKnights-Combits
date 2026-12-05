@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width,initial-scale=1">
   <title>Kiryana Desk · Order Operations</title>
-  <link rel="stylesheet" href="css/style.css?v=5">
+  <link rel="stylesheet" href="css/style.css?v=9">
 </head>
 <body>
   <aside class="side" id="side">
@@ -193,11 +193,11 @@
       <section id="extract" class="rv in">
         <h2>Multi-Input Order Intake &amp; Pipeline <small>WhatsApp Gate → STT / OCR → Language Detection → Structured JSON</small></h2>
 
-        <!-- Strict WhatsApp Sender Gate Bar -->
-        <div class="wa-bar">
-          <strong style="font-size:14px">📱 Active WhatsApp Sender:</strong>
-          <select id="stakeholder-pick" title="Quick pick seeded customer or stakeholder" style="max-width:230px"></select>
-          <input id="active-phone" placeholder="+92-3XX-XXXXXXX" style="width:165px">
+        <!-- 1-Click Customer Switcher & Strict WhatsApp Gate Bar -->
+        <div class="wa-bar" id="customer-gate-bar">
+          <strong style="font-size:14px">👤 Customer Profile:</strong>
+          <input id="active-name" placeholder="Customer Full Name *" style="width:185px">
+          <input id="active-phone" placeholder="WhatsApp # (03XX-XXXXXXX) *" style="width:195px">
           <select id="active-role" title="Stakeholder Role">
             <option value="customer">Role: customer</option>
             <option value="operator">Role: operator</option>
@@ -210,8 +210,10 @@
             <option value="credit">Pay: Credit (Khata)</option>
             <option value="cash">Pay: Cash</option>
           </select>
-          <span id="wa-live-badge" class="wa-badge wa-ok">✓ Checking WhatsApp…</span>
+          <button type="button" class="ok" id="btn-switch-cust" style="padding:8px 14px;font-size:13.5px">+ Save &amp; Switch Customer</button>
+          <span id="wa-live-badge" class="wa-badge wa-bad">Enter Name &amp; WhatsApp #</span>
         </div>
+        <div class="cust-tabs" id="cust-tabs-top"></div>
 
         <div class="three">
           <!-- 1. Text Order Card with Submit Button -->
@@ -274,21 +276,43 @@
         </div>
       </section>
 
-      <!-- CUSTOMER CHAT & EXPANDABLE PAST ORDERS MEMORY SECTION -->
+      <!-- OPERATOR WHATSAPP WEB LIVE SCREEN & PAST ORDERS MEMORY SECTION -->
       <section id="chat" class="rv in">
-        <h2>Customer Chat &amp; Past Order Memory <small>one question at a time · click any past order to expand &amp; repeat</small></h2>
-        <div class="two">
-          <div class="card phone">
-            <div class="ph">
-              <span id="chat-header-title">Select Customer</span>
-              <small id="chat-header-wa" style="font-size:12px;opacity:.9"></small>
+        <h2>Operator Live WhatsApp Desk &amp; Customer Memory <small>isolated per-customer threads · real incoming webhook + docked WhatsApp Web</small></h2>
+        <div class="cust-tabs" id="cust-tabs-chat"></div>
+        <div class="two" style="grid-template-columns:1.35fr .85fr">
+          <div class="card wa-desk">
+            <div class="wa-sidebar">
+              <div class="wa-side-hd">
+                <span>🟢 Operator Chats</span>
+                <button type="button" id="btn-new-cust-chat" style="background:#ffffff24;color:#fff;padding:3px 9px;font-size:11.5px;border-radius:99px">+ New</button>
+              </div>
+              <div class="wa-quick-add">
+                <input id="wa-side-name" placeholder="Customer Name (e.g. Ahmed) *">
+                <div style="display:flex;gap:5px">
+                  <input id="wa-side-phone" placeholder="03XX-XXXXXXX *" style="flex:1">
+                  <button type="button" id="btn-side-add" class="ok" style="padding:5px 10px;font-size:12px">+ Add</button>
+                </div>
+              </div>
+              <div class="wa-contacts" id="wa-contact-list"></div>
             </div>
-            <div class="msgs" id="msgs"></div>
-            <div class="inp">
-              <input id="in" placeholder="Type message, edit ('Make the rice 5 kg'), or reply Yes/No…" autocomplete="off">
-              <button id="send" data-i18n="send_btn">Send</button>
+
+            <div class="wa-main">
+              <div class="ph">
+                <span id="chat-header-title">Select or Add a Customer</span>
+                <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap">
+                  <small id="chat-header-wa" style="font-size:11.5px;opacity:.9"></small>
+                  <button type="button" id="btn-dock-real-wa" title="Open/Dock Operator's Real WhatsApp Web alongside Kiryana Desk (Meta blocks iframes via X-Frame-Options)" style="background:#25d366;color:#052e16;font-weight:700;padding:4px 10px;font-size:12px;border-radius:99px">🗔 Dock Real WhatsApp</button>
+                </div>
+              </div>
+              <div class="msgs" id="msgs"></div>
+              <div class="inp">
+                <input id="in" placeholder="Type order / edit, or send real WhatsApp reply…" autocomplete="off">
+                <button id="send" title="Process as incoming customer order">📥 Order</button>
+                <button type="button" id="btn-chat-send-real" style="background:#25d366;color:#052e16;font-weight:700" title="Send this message directly to customer's real WhatsApp">📲 Real WA</button>
+              </div>
+              <div class="qk" id="quick-chips"></div>
             </div>
-            <div class="qk" id="quick-chips"></div>
           </div>
 
           <div class="card" id="memory">
@@ -472,7 +496,30 @@
 
   <div id="print-area" class="print-only"></div>
 
-  <script src="/i18n.js?v=5"></script>
-  <script src="js/app.js?v=5"></script>
+  <!-- Clean Add New Customer Modal (Captures Both Customer Name & WhatsApp Mobile Number) -->
+  <div id="new-cust-modal" style="display:none;position:fixed;inset:0;background:rgba(6,35,26,.55);z-index:99;place-items:center;padding:16px">
+    <div class="card" style="width:100%;max-width:420px;box-shadow:0 20px 50px rgba(0,0,0,.3)">
+      <div class="card-hd" style="margin-bottom:10px">
+        <h3>👤 Add New Customer</h3>
+        <button type="button" id="btn-close-cust-modal" class="step-btn">✕</button>
+      </div>
+      <p class="muted" style="margin-bottom:12px">Enter the customer's real name and active WhatsApp mobile number to open an isolated chat &amp; khata profile.</p>
+      <div style="display:flex;flex-direction:column;gap:10px">
+        <input id="modal-cust-name" placeholder="Customer Full Name (e.g. Usman Ali)">
+        <input id="modal-cust-phone" placeholder="WhatsApp Mobile Number (03XX-XXXXXXX)">
+        <select id="modal-cust-segment">
+          <option value="household">Segment: Household Customer</option>
+          <option value="wholesale">Segment: Wholesale / Store Buyer</option>
+        </select>
+        <div style="display:flex;gap:8px;justify-content:flex-end;margin-top:4px">
+          <button type="button" id="btn-cancel-cust-modal" class="b2-sm">Cancel</button>
+          <button type="button" id="btn-confirm-cust-modal" class="ok">✓ Save &amp; Open Chat</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <script src="/i18n.js?v=9"></script>
+  <script src="js/app.js?v=9"></script>
 </body>
 </html>

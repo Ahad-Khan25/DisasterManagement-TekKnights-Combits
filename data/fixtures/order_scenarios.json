@@ -1,6 +1,5 @@
 {
-  "customer_phone": "+92-300-5550192",
-  "voice_transcript": "2 kg chawal, dedh dozen anday, aur wohi doodh jo pichli baar liya tha.",
+  "voice_transcript": "2 kg chawal, dedh dozen anday, aur 1 pack doodh.",
   "extracted_items": [
     { "item": "chawal", "quantity": 2, "unit": "kg", "brand": "", "confidence": 0.94, "raw_clause": "2 kg chawal" },
     { "item": "anday", "quantity": "dedh", "unit": "dozen", "brand": "", "confidence": 0.96, "raw_clause": "dedh dozen anday" },

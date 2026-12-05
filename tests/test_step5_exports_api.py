@@ -6,12 +6,14 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, ROOT)
 
 from src.shop import db, exports, orders, pipeline
+from tests._seed_helper import TEST_PHONE, seed_test_contacts
 
 
 class TestStep5ExportsAndDashboard(unittest.TestCase):
     def setUp(self):
         self.tmp_db = tempfile.NamedTemporaryFile(suffix=".db", delete=False).name
         self.conn = db.seed_from_directory(os.path.join(ROOT, "data/seed"), db_path=self.tmp_db, reset=True)
+        seed_test_contacts(self.conn)
 
     def tearDown(self):
         self.conn.close()
@@ -25,13 +27,13 @@ class TestStep5ExportsAndDashboard(unittest.TestCase):
     def test_all_four_exports_and_dashboard_board(self):
         # Create order, confirm substitute, edit to v2
         r1 = pipeline.process_message(
-            self.conn, "+92-300-5550192",
+            self.conn, TEST_PHONE,
             text="2 kg chawal, dedh dozen anday, aur wohi doodh jo pichli baar liya tha.",
             payment_mode="credit",
         )
         oid = r1["outcome"]["order"]["order_id"]
         orders.resolve_pending_clarification(self.conn, oid, accepted=True)
-        pipeline.process_message(self.conn, "+92-300-5550192", text="Make the rice 5 kg and remove the eggs.")
+        pipeline.process_message(self.conn, TEST_PHONE, text="Make the rice 5 kg and remove the eggs.")
 
         # 1. Bilingual English/Urdu PDF Invoice
         pdf_bytes = exports.generate_invoice_pdf_bytes(self.conn, oid, lang="bilingual")
@@ -53,7 +55,7 @@ class TestStep5ExportsAndDashboard(unittest.TestCase):
         # 4. Daily Sales & Credit Ledger CSV
         ledger_csv = exports.export_ledger_csv(self.conn)
         self.assertIn("DAILY SALES & CREDIT LEDGER", ledger_csv)
-        self.assertIn("Tariq Mahmood", ledger_csv)
+        self.assertIn("Regular Test Customer", ledger_csv)
         self.assertIn("3070.0", ledger_csv)  # 1200 initial + 1870 v2 credit order
 
         # 5. Dashboard state (board, low-stock alerts, traces)

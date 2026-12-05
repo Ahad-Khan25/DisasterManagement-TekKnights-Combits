@@ -5,12 +5,14 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, ROOT)
 
 from src.shop import db, pipeline, whatsapp_validator as wv
+from tests._seed_helper import TEST_PHONE, seed_test_contacts
 
 
 class TestStep7WhatsappGate(unittest.TestCase):
     def setUp(self):
         self.tmp_db = tempfile.NamedTemporaryFile(suffix=".db", delete=False).name
         self.conn = db.seed_from_directory(os.path.join(ROOT, "data/seed"), db_path=self.tmp_db, reset=True)
+        seed_test_contacts(self.conn)
         self.dir = {r["role"] + "|" + r["whatsapp_status"]: dict(r) for r in self.conn.execute("SELECT * FROM whatsapp_directory").fetchall()}
 
     def tearDown(self):
@@ -37,10 +39,10 @@ class TestStep7WhatsappGate(unittest.TestCase):
             self.assertFalse(r["valid"], raw)
             self.assertEqual(r["error_code"], code, raw)
 
-        for raw in ("03005550192", "+923005550192", "0092 300 5550192", "+92-300-5550192"):
+        for raw in ("03009876543", "+923009876543", "0092 300 9876543", TEST_PHONE):
             r = wv.validate_and_normalize_whatsapp_number(raw)
             self.assertTrue(r["valid"], raw)
-            self.assertEqual(r["formatted_phone"], "+92-300-5550192")
+            self.assertEqual(r["formatted_phone"], TEST_PHONE)
 
     def test_account_gate_all_roles_and_pipeline_block(self):
         # Every seeded active stakeholder role passes the gate

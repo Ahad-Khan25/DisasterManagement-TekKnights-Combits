@@ -233,12 +233,25 @@ def build_dashboard_state(conn):
 
     prefs = [dict(pr) for pr in conn.execute("SELECT * FROM customer_preferences ORDER BY order_count DESC").fetchall()]
 
+    ord_by_id = {o["order_id"]: o for o in all_orders}
     decisions = []
     for rr in conn.execute("SELECT * FROM risk_events WHERE status = 'open' ORDER BY id DESC").fetchall():
         d = dict(rr)
-        d["customer_name"] = (cust_map.get(d["phone"]) or {}).get("name") or "New / Unknown Number"
+        d["customer_name"] = (cust_map.get(d["phone"]) or {}).get("name") or d["phone"]
+        det = json.loads(d.get("details_json") or "{}")
+        d["details"] = det
+        linked_ord = ord_by_id.get(d.get("order_id") or "")
+        d["raw_text"] = det.get("raw_text") or det.get("requested_edit") or ""
+        d["grand_total"] = linked_ord["grand_total"] if linked_ord else det.get("grand_total")
+        d["payment_mode"] = linked_ord["payment_mode"] if linked_ord else det.get("payment_mode")
+        if linked_ord and linked_ord.get("lines"):
+            d["items_summary"] = [
+                f"{ln['qty']:g} {ln['unit']} {ln['item_name']} (Rs {float(ln['line_total']):,.0f})"
+                for ln in linked_ord["lines"] if ln.get("change_tag") != "removed"
+            ]
+        else:
+            d["items_summary"] = det.get("items_summary") or []
         d["summary"] = d.get("question_asked") or d.get("risk_type") or ""
-        d["details"] = json.loads(d.get("details_json") or "{}")
         decisions.append(d)
 
     traces = []
