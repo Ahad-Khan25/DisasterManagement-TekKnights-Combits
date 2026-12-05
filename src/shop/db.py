@@ -1,6 +1,7 @@
 """Hybrid Memory Primary Store: SQLite (WAL mode, <0.5ms ACID) + automatic non-blocking Supabase PostgREST sync.
 Zero hardcoded catalog items, customers, or prices — all seed data is loaded from external JSON/CSV files."""
 import csv, json, os, re, sqlite3, time
+from src.core import extract_io
 from src.shop import supabase_sync
 
 DEFAULT_DB_PATH = os.getenv("SHOP_DB_PATH", ".state/shop.db")
@@ -375,32 +376,75 @@ def upsert_customers(conn, customers, sync=True):
         supabase_sync.async_upsert("customer_preferences", pref_sync, "pref_key")
 
 
+def load_seed_file(conn, filepath):
+    """Ingest catalog or customer records from ANY format (.json, .csv, .tsv, .txt, .md, .docx, .pdf)."""
+    ext = os.path.splitext(filepath)[1].lower()
+    if ext == ".json":
+        with open(filepath, encoding="utf-8") as f:
+            data = json.load(f)
+        if isinstance(data, list) and data:
+            if "sku" in data[0]:
+                upsert_catalog_items(conn, data)
+            elif "phone" in data[0]:
+                upsert_customers(conn, data)
+        elif isinstance(data, dict):
+            if data.get("items") or data.get("catalog"):
+                upsert_catalog_items(conn, data.get("items") or data.get("catalog"))
+            if data.get("customers"):
+                upsert_customers(conn, data["customers"])
+        return
+
+    if ext in (".csv", ".tsv"):
+        sep = "\t" if ext == ".tsv" else ","
+        with open(filepath, encoding="utf-8-sig", errors="ignore", newline="") as f:
+            rows = [{k.strip().lower(): v.strip() for k, v in r.items() if k} for r in csv.DictReader(f, delimiter=sep)]
+        if rows and ("sku" in rows[0] or "item name" in rows[0]):
+            norm_items = [
+                {
+                    "sku": r.get("sku"),
+                    "name": r.get("name") or r.get("item name"),
+                    "aliases": r.get("aliases", ""),
+                    "unit": r.get("base_unit") or r.get("unit", "unit"),
+                    "price": r.get("unit_price") or r.get("price") or r.get("price (rs)", 0),
+                    "bulk_rule": r.get("bulk_rule") or r.get("bulk rule", ""),
+                    "stock": r.get("stock_qty") or r.get("stock", 0),
+                }
+                for r in rows if r.get("sku")
+            ]
+            upsert_catalog_items(conn, norm_items)
+        elif rows and "phone" in rows[0]:
+            upsert_customers(conn, rows)
+        return
+
+    # Unstructured / tabular text from .txt, .md, .pdf, .docx
+    raw = extract_io.extract_file_text(filepath)
+    cat_items = []
+    for m in re.finditer(
+        r"\b([A-Z]{3,6}-\d{2,3})\s+([^\n|]+?)\s+([a-z,\s']+)\s+(kg|pack|dozen|litre|g|piece)\s+(\d+(?:\.\d+)?)\s+([^\n|]+?)\s+(\d+(?:\.\d+)?)\s*(?:kg|packs?|dozen|litre|g)?",
+        raw,
+    ):
+        cat_items.append({
+            "sku": m.group(1),
+            "name": m.group(2).strip(),
+            "aliases": m.group(3).strip(),
+            "unit": m.group(4).strip(),
+            "price": float(m.group(5)),
+            "bulk_rule": m.group(6).strip(),
+            "stock": float(m.group(7)),
+        })
+    if cat_items:
+        upsert_catalog_items(conn, cat_items)
+
+
 def seed_from_directory(seed_dir="data/seed", db_path=None, reset=True):
-    """Reset and populate SQLite (and mirror to Supabase if configured) from external JSON/CSV seed files."""
+    """Reset and populate SQLite (and mirror to Supabase if configured) from external JSON/CSV/TXT/PDF/DOCX seed files."""
     if reset:
         reset_db(db_path)
     conn = connect(db_path)
-
-    cat_json = os.path.join(seed_dir, "catalog.json")
-    cat_csv = os.path.join(seed_dir, "catalog.csv")
-    if os.path.exists(cat_json):
-        with open(cat_json, encoding="utf-8") as f:
-            data = json.load(f)
-        upsert_catalog_items(conn, data if isinstance(data, list) else data.get("items", []))
-    elif os.path.exists(cat_csv):
-        with open(cat_csv, encoding="utf-8", newline="") as f:
-            upsert_catalog_items(conn, list(csv.DictReader(f)))
-
-    cust_json = os.path.join(seed_dir, "customers.json")
-    cust_csv = os.path.join(seed_dir, "customers.csv")
-    if os.path.exists(cust_json):
-        with open(cust_json, encoding="utf-8") as f:
-            data = json.load(f)
-        upsert_customers(conn, data if isinstance(data, list) else data.get("customers", []))
-    elif os.path.exists(cust_csv):
-        with open(cust_csv, encoding="utf-8", newline="") as f:
-            upsert_customers(conn, list(csv.DictReader(f)))
-
+    if os.path.isdir(seed_dir):
+        for fn in sorted(os.listdir(seed_dir)):
+            if fn.lower().endswith((".json", ".csv", ".tsv", ".txt", ".docx", ".pdf")):
+                load_seed_file(conn, os.path.join(seed_dir, fn))
     return conn
 
 
@@ -418,3 +462,59 @@ def get_customer(conn, phone):
     p = normalize_phone(phone)
     row = conn.execute("SELECT * FROM customers WHERE phone = ?", (p,)).fetchone()
     return dict(row) if row else None
+
+
+def update_catalog_item_realtime(conn, sku, unit_price=None, daily_price_override="KEEP", stock_qty=None, delta_stock=None, bulk_min_qty="KEEP", bulk_unit_price="KEEP"):
+    """Real-time inline editor for catalog stock, unit price, daily price override, and bulk rules."""
+    s = str(sku).strip().upper()
+    row = conn.execute("SELECT * FROM catalog WHERE sku = ?", (s,)).fetchone()
+    if not row:
+        return None
+    cur = dict(row)
+    new_price = float(unit_price) if unit_price is not None else cur["unit_price"]
+    new_daily = cur["daily_price_override"] if daily_price_override == "KEEP" else (float(daily_price_override) if daily_price_override is not None else None)
+    if stock_qty is not None:
+        new_stock = max(0.0, float(stock_qty))
+    elif delta_stock is not None:
+        new_stock = max(0.0, round(float(cur["stock_qty"]) + float(delta_stock), 4))
+    else:
+        new_stock = cur["stock_qty"]
+    new_bmin = cur["bulk_min_qty"] if bulk_min_qty == "KEEP" else (float(bulk_min_qty) if bulk_min_qty is not None else None)
+    new_bprice = cur["bulk_unit_price"] if bulk_unit_price == "KEEP" else (float(bulk_unit_price) if bulk_unit_price is not None else None)
+
+    conn.execute(
+        """UPDATE catalog SET unit_price=?, daily_price_override=?, stock_qty=?, bulk_min_qty=?, bulk_unit_price=?
+           WHERE sku=?""",
+        (new_price, new_daily, new_stock, new_bmin, new_bprice, s),
+    )
+    conn.commit()
+    updated = dict(conn.execute("SELECT * FROM catalog WHERE sku = ?", (s,)).fetchone())
+    supabase_sync.async_upsert("catalog", [updated], "sku")
+    return updated
+
+
+def update_customer_realtime(conn, phone, name=None, segment=None, credit_limit=None, credit_balance=None):
+    """Real-time inline editor for customer profile, segment, credit limit, and credit balance."""
+    p = normalize_phone(phone)
+    cur = get_customer(conn, p)
+    if not cur:
+        ts = now_iso()
+        conn.execute(
+            "INSERT INTO customers (phone, name, segment, credit_limit, credit_balance, is_known, created_at) VALUES (?, ?, ?, ?, ?, 1, ?)",
+            (p, name or p, segment or "household", float(credit_limit or 0), float(credit_balance or 0), ts),
+        )
+    else:
+        conn.execute(
+            "UPDATE customers SET name=?, segment=?, credit_limit=?, credit_balance=? WHERE phone=?",
+            (
+                name if name is not None else cur["name"],
+                segment if segment is not None else cur["segment"],
+                float(credit_limit) if credit_limit is not None else cur["credit_limit"],
+                float(credit_balance) if credit_balance is not None else cur["credit_balance"],
+                p,
+            ),
+        )
+    conn.commit()
+    updated = get_customer(conn, p)
+    supabase_sync.async_upsert("customers", [updated], "phone")
+    return updated

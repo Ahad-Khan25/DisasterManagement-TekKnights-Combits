@@ -1,0 +1,22 @@
+{
+  "customer_phone": "+92-300-5550192",
+  "voice_transcript": "2 kg chawal, dedh dozen anday, aur wohi doodh jo pichli baar liya tha.",
+  "extracted_items": [
+    { "item": "chawal", "quantity": 2, "unit": "kg", "brand": "", "confidence": 0.94, "raw_clause": "2 kg chawal" },
+    { "item": "anday", "quantity": "dedh", "unit": "dozen", "brand": "", "confidence": 0.96, "raw_clause": "dedh dozen anday" },
+    { "item": "doodh", "quantity": 1, "unit": "pack", "brand": "", "confidence": 0.92, "is_last_time": true, "raw_clause": "aur wohi doodh jo pichli baar liya tha" }
+  ],
+  "edit_before_packed": {
+    "raw_text": "Make the rice 5 kg and remove the eggs.",
+    "ops": [
+      { "action": "set_qty", "item": "rice", "quantity": 5, "unit": "kg" },
+      { "action": "remove", "item": "eggs" }
+    ]
+  },
+  "edit_after_packed": {
+    "raw_text": "Deliver tomorrow instead.",
+    "ops": [
+      { "action": "delivery_note", "note": "Deliver tomorrow" }
+    ]
+  }
+}
