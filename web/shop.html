@@ -1,0 +1,247 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Kiryana &amp; Wholesale Ops — Agentic Order &amp; Owner Control</title>
+  <link rel="stylesheet" href="dashboard.css" />
+  <style>
+    .board-cols { display: grid; grid-template-columns: repeat(4, 1fr); gap: 14px; align-items: start; }
+    .board-col { background: var(--canvas-bg); border: 1px solid var(--card-border); border-radius: 14px; padding: 12px; min-width: 0; }
+    .board-col h3 { margin: 0 0 10px; font-size: 13px; display: flex; justify-content: space-between; align-items: center; }
+    .order-card { background: var(--card-bg); border: 1px solid var(--card-border); border-radius: 12px; padding: 12px; margin-bottom: 10px; box-shadow: var(--shadow); }
+    .order-line-row { display: flex; align-items: center; justify-content: space-between; gap: 6px; padding: 5px 0; border-bottom: 1px dashed var(--card-border); font-size: 12.5px; }
+    .order-line-row.is-removed { text-decoration: line-through; opacity: 0.6; color: var(--red); }
+    .order-line-row.is-updated { background: rgba(254, 243, 199, 0.45); padding: 5px 6px; border-radius: 6px; }
+    .stepper { display: inline-flex; align-items: center; gap: 4px; }
+    .step-btn { width: 24px; height: 24px; border-radius: 6px; border: 1px solid var(--card-border); background: var(--canvas-bg); color: var(--ink); font-weight: 700; cursor: pointer; }
+    .step-btn:hover { background: var(--brand); color: #fff; }
+    .inline-num { width: 62px; padding: 3px 6px; border-radius: 6px; border: 1px solid var(--card-border); background: var(--canvas-bg); color: var(--ink); font-family: var(--font-mono); font-size: 12px; }
+    .chat-reply-box { background: var(--aqua-soft); border-left: 4px solid var(--brand); padding: 12px 14px; border-radius: 10px; white-space: pre-wrap; font-size: 13px; margin-top: 12px; }
+    .rec-active { background: var(--red) !important; color: #fff !important; animation: dotPulse 1.2s infinite; }
+    @media (max-width: 1100px) { .board-cols { grid-template-columns: repeat(2, 1fr); } }
+    @media (max-width: 640px) { .board-cols { grid-template-columns: 1fr; } }
+  </style>
+</head>
+<body>
+  <div class="app-shell">
+    <aside class="sidebar" id="sidebar">
+      <div class="sidebar-top">
+        <a href="shop.html" class="sidebar-brand">
+          <span class="g-logo" aria-hidden="true">
+            <svg viewBox="0 0 24 24" fill="none"><path d="M4 7H20L18.5 19H5.5L4 7Z" stroke="currentColor" stroke-width="2"/><path d="M9 7V5a3 3 0 0 1 6 0v2" stroke="currentColor" stroke-width="2"/></svg>
+          </span>
+          <span class="sidebar-brand-text">Kiryana Agent</span>
+        </a>
+
+        <div class="sidebar-section-label">Shop Views</div>
+        <nav class="sidebar-nav">
+          <button type="button" class="nav-item active" data-view="board" data-title="Owner Dashboard &amp; Live Orders"><span>Live Board &amp; Chat</span></button>
+          <button type="button" class="nav-item" data-view="decisions" data-title="Needs Your Decision Queue"><span>Decision Queue</span></button>
+          <button type="button" class="nav-item" data-view="stock" data-title="Live Stock &amp; Pricing Engine"><span>Stock &amp; Catalog</span></button>
+          <button type="button" class="nav-item" data-view="customers" data-title="Customer Memory &amp; Credit Ledger"><span>Customers &amp; Ledger</span></button>
+          <button type="button" class="nav-item" data-view="trace" data-title="Pipeline Trace &amp; Real Token Logs"><span>Trace &amp; Tokens</span></button>
+        </nav>
+      </div>
+
+      <div class="sidebar-bottom">
+        <div class="live-state-card">
+          <div class="source-item"><span class="source-dot source-dot--green"></span><span id="sideSyncStatus">Hybrid SQLite + Supabase</span></div>
+          <div class="source-item"><span class="source-dot source-dot--aqua"></span><span id="sideSalesLabel">Rs 0 sales</span></div>
+          <div class="source-item"><span class="source-dot source-dot--amber"></span><span id="sideDecisionsLabel">0 pending decisions</span></div>
+        </div>
+        <div class="sidebar-footer">
+          <div class="user-avatar">TK</div>
+          <div class="user-meta"><strong>TekKnights</strong><span>Round 2 · Kiryana Ops</span></div>
+        </div>
+      </div>
+    </aside>
+
+    <div class="main-wrap">
+      <header class="topbar">
+        <div class="topbar-left">
+          <button type="button" class="icon-btn mobile-menu-btn" id="mobileMenuBtn" aria-label="Menu">
+            <svg viewBox="0 0 20 20" fill="none"><path d="M3.5 5.5H16.5M3.5 10H16.5M3.5 14.5H16.5" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg>
+          </button>
+          <h1 id="pageTitle">Owner Dashboard &amp; Live Orders</h1>
+        </div>
+        <div class="topbar-actions">
+          <label class="pill-btn pill-btn--ghost upload-label" title="Upload new Catalog or Customer seed (.json, .csv, .txt, .pdf, .docx)">
+            <span>Upload Seed</span>
+            <input type="file" id="seedFileUpload" accept=".json,.csv,.tsv,.txt,.pdf,.docx" hidden />
+          </label>
+          <a href="/api/shop/export/invoice.pdf" class="pill-btn pill-btn--soft" id="topExportPdfBtn">Invoice PDF (EN/UR)</a>
+          <a href="/api/shop/export/stock.csv" class="pill-btn pill-btn--ghost">Stock CSV</a>
+          <a href="/api/shop/export/ledger.csv" class="pill-btn pill-btn--ghost">Ledger CSV</a>
+          <button type="button" class="pill-btn pill-btn--danger" id="resetSeedBtn">Reset Seed</button>
+          <button type="button" class="icon-btn" id="themeToggleBtn" title="Toggle Dark Mode">🌓</button>
+        </div>
+      </header>
+
+      <nav class="mobile-view-tabs">
+        <button type="button" class="nav-item active" data-view="board"><span>Board &amp; Chat</span></button>
+        <button type="button" class="nav-item" data-view="decisions"><span>Decisions</span></button>
+        <button type="button" class="nav-item" data-view="stock"><span>Stock</span></button>
+        <button type="button" class="nav-item" data-view="customers"><span>Ledger</span></button>
+        <button type="button" class="nav-item" data-view="trace"><span>Trace</span></button>
+      </nav>
+      <div class="mobile-sidebar-backdrop" id="mobileSidebarBackdrop" hidden></div>
+
+      <div class="loading-bar" id="loadingBar" hidden>
+        <span class="spinner"></span>
+        <span id="loadingText">Processing order through STT/OCR &amp; deterministic shop engine...</span>
+      </div>
+
+      <!-- VIEW 1: LIVE BOARD & MULTI-MODAL WHATSAPP INTAKE -->
+      <div class="view-panel active" id="view-board">
+        <div class="kpi-grid kpi-grid--4" id="summaryKpis"></div>
+
+        <!-- Multi-Modal Order / Voice / Handwritten Photo Intake -->
+        <section class="card" style="margin-bottom: 18px;">
+          <div class="card-head">
+            <div>
+              <h2>WhatsApp Order Intake (Text · Voice Note · Handwritten Photo · Multi-Format Doc)</h2>
+              <p class="card-sub">Supports mixed Urdu, Roman Urdu &amp; English (`dedh=1.5`, `paao=250g`, `darjan=12`, `"same as last time"`).</p>
+            </div>
+            <div id="lowStockStrip" style="display:flex;gap:6px;flex-wrap:wrap;"></div>
+          </div>
+
+          <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:10px;margin-bottom:10px;">
+            <div>
+              <label class="field-label">Customer Phone (select or type new)</label>
+              <input type="text" id="phoneInput" list="customerPhonesList" class="msg-textarea" style="padding:8px 10px;" value="+92-300-5550192" />
+              <datalist id="customerPhonesList"></datalist>
+            </div>
+            <div>
+              <label class="field-label">Payment Mode</label>
+              <select id="paymentModeSelect" class="msg-textarea" style="padding:8px 10px;">
+                <option value="cash">Cash</option>
+                <option value="credit">Credit (Khata / Udhaar)</option>
+              </select>
+            </div>
+            <div>
+              <label class="field-label">Voice / Photo / File Input</label>
+              <div style="display:flex;gap:6px;flex-wrap:wrap;">
+                <button type="button" class="pill-btn pill-btn--ghost" id="micRecordBtn">🎤 Record Voice</button>
+                <label class="pill-btn pill-btn--soft upload-label">
+                  <span>📎 Upload Audio / Photo / File</span>
+                  <input type="file" id="multiModalUpload" accept=".wav,.mp3,.ogg,.opus,.m4a,.webm,.png,.jpg,.jpeg,.webp,.bmp,.txt,.csv,.json,.pdf,.docx" hidden />
+                </label>
+              </div>
+            </div>
+          </div>
+
+          <textarea id="orderTextInput" class="msg-textarea" rows="2" placeholder="Type order, confirmation ('Haan'), or edit ('Make the rice 5 kg and remove the eggs')..."></textarea>
+
+          <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;margin-top:10px;">
+            <div class="quick-tests__btns" id="fixtureScenarioBtns"></div>
+            <button type="button" class="pill-btn pill-btn--primary" id="sendOrderBtn">Send Message →</button>
+          </div>
+
+          <div id="botReplyBox" class="chat-reply-box" hidden></div>
+        </section>
+
+        <!-- 4-Column Live Kanban Board -->
+        <div class="board-cols" id="kanbanBoard"></div>
+      </div>
+
+      <!-- VIEW 2: OWNER DECISION QUEUE & BOT LEARNING -->
+      <div class="view-panel" id="view-decisions">
+        <div class="two-col-grid">
+          <section class="card">
+            <div class="card-head">
+              <h2>Needs Your Decision Queue (One-Tap Approve / Reject)</h2>
+              <span class="pill-tag pill-tag--amber" id="queueCountPill">0 open</span>
+            </div>
+            <div id="decisionQueueList" class="detail-stack"></div>
+          </section>
+
+          <section class="card">
+            <div class="card-head"><h2>Teach Bot SKU Mapping (Owner Correction Memory)</h2></div>
+            <p class="card-sub" style="margin-bottom:12px;">Persist alias/customer preferences so future ambiguous terms rank the right SKU #1.</p>
+            <div style="display:flex;flex-direction:column;gap:10px;">
+              <input type="text" id="corrPhraseInput" class="msg-textarea" placeholder="Phrase (e.g. chawal, doodh)" />
+              <select id="corrSkuSelect" class="msg-textarea"></select>
+              <input type="text" id="corrPhoneInput" class="msg-textarea" placeholder="Customer phone (optional — blank for all customers)" />
+              <button type="button" class="pill-btn pill-btn--primary" id="saveCorrectionBtn">Save Correction &amp; Boost Rank</button>
+            </div>
+            <div id="correctionsHistoryList" class="detail-stack" style="margin-top:14px;"></div>
+          </section>
+        </div>
+      </div>
+
+      <!-- VIEW 3: REAL-TIME EDITABLE STOCK & PRICING -->
+      <div class="view-panel" id="view-stock">
+        <section class="card">
+          <div class="card-head">
+            <div>
+              <h2>Live Stock, Daily Prices &amp; Bulk Rules (Inline Real-Time Editable)</h2>
+              <p class="card-sub">Adjust stock (+/- or exact) and daily prices live; substitutes &amp; bulk tiers recalculate immediately.</p>
+            </div>
+            <a href="/api/shop/export/stock.csv" class="pill-btn pill-btn--soft">Download Stock CSV</a>
+          </div>
+          <div class="table-wrap">
+            <table class="data-table">
+              <thead>
+                <tr><th>SKU</th><th>Item</th><th>Unit</th><th>Price (Rs)</th><th>Bulk Rule</th><th>Live Stock</th><th>Status</th><th>Quick Adjust</th></tr>
+              </thead>
+              <tbody id="stockTableBody"></tbody>
+            </table>
+          </div>
+        </section>
+      </div>
+
+      <!-- VIEW 4: CUSTOMERS & DAILY SALES / CREDIT LEDGER -->
+      <div class="view-panel" id="view-customers">
+        <div class="two-col-grid">
+          <section class="card">
+            <div class="card-head"><h2>Customer Profiles &amp; Editable Credit Limits</h2></div>
+            <div class="table-wrap">
+              <table class="data-table">
+                <thead><tr><th>Customer</th><th>Segment</th><th>Credit Limit</th><th>Balance</th><th>Action</th></tr></thead>
+                <tbody id="customersTableBody"></tbody>
+              </table>
+            </div>
+          </section>
+
+          <section class="card">
+            <div class="card-head">
+              <h2>Daily Sales &amp; Credit Ledger</h2>
+              <a href="/api/shop/export/ledger.csv" class="pill-btn pill-btn--soft">Export Ledger CSV</a>
+            </div>
+            <div class="table-wrap">
+              <table class="data-table">
+                <thead><tr><th>Time</th><th>Order</th><th>Type</th><th>Cash</th><th>Credit Δ</th><th>Balance</th></tr></thead>
+                <tbody id="ledgerTableBody"></tbody>
+              </table>
+            </div>
+          </section>
+        </div>
+      </div>
+
+      <!-- VIEW 5: INSPECTABLE PIPELINE TRACE & REAL TOKEN LOGS -->
+      <div class="view-panel" id="view-trace">
+        <section class="card">
+          <div class="card-head">
+            <div>
+              <h2>Pipeline Trace View (Ingest → Lang Detect → JSON Extract → Guardrails → Real Tokens)</h2>
+              <p class="card-sub">Every step, extracted `{item, quantity, unit, brand, confidence}` JSON, risk flags, latency (ms), and real token usage.</p>
+            </div>
+          </div>
+          <div class="table-wrap">
+            <table class="data-table">
+              <thead>
+                <tr><th>#</th><th>Input &amp; Lang</th><th>Models</th><th>Tokens (In/Out/Tot)</th><th>Latency</th><th>Risk Flags</th><th>Inspect Steps &amp; JSON</th></tr>
+              </thead>
+              <tbody id="shopTraceBody"></tbody>
+            </table>
+          </div>
+        </section>
+      </div>
+    </div>
+  </div>
+
+  <script src="i18n.js"></script>
+  <script src="shop.js"></script>
+</body>
+</html>
