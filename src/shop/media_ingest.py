@@ -70,7 +70,7 @@ def _local_faster_whisper_available():
 def transcribe_audio(audio_path):
     """Transcribe mixed Urdu/Roman-Urdu/English voice note -> {text, confidence, model, locality, tokens}."""
     t0 = time.time()
-    prompt_hint = "2 kg chawal, dedh dozen anday, ek paao cheeni, darjan, Olper's, Tarang, Basmati, wohi doodh jo pichli baar liya tha."
+    prompt_hint = "kiryana order: kg, kilo, paao, dedh, dhai, sawa, darjan, dozen, chawal, doodh, anday, cheeni, wohi jo pichli baar liya tha."
 
     # 1. Local faster-whisper (GTX 1660 Super 6GB VRAM: small int8_float16 ~1.1GB VRAM)
     if _local_faster_whisper_available():

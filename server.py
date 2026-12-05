@@ -158,7 +158,7 @@ class ShopHTTPHandler(http.server.BaseHTTPRequestHandler):
         if p == "/api/shop/message":
             conn = _get_shop_conn()
             try:
-                phone = payload.get("phone") or "+92-300-5550192"
+                phone = payload.get("phone") or "WALK-IN"
                 txt = payload.get("text")
                 fname = payload.get("filename")
                 fbytes = base64.b64decode(payload["data_b64"]) if payload.get("data_b64") else None

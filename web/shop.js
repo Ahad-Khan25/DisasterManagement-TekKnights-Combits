@@ -66,7 +66,12 @@
       .join("");
 
     // Customer datalist & correction SKU dropdown
-    document.getElementById("customerPhonesList").innerHTML = (shopState.customers || [])
+    const custs = shopState.customers || [];
+    const phEl = document.getElementById("phoneInput");
+    if (phEl && !phEl.value && custs.length) {
+      phEl.value = custs[0].phone;
+    }
+    document.getElementById("customerPhonesList").innerHTML = custs
       .map((c) => `<option value="${c.phone}">${c.name} (${c.segment} · Bal Rs ${c.credit_balance})</option>`)
       .join("");
     document.getElementById("corrSkuSelect").innerHTML = (shopState.catalog || [])
@@ -397,7 +402,7 @@
 
     const fixBtn = e.target.closest("[data-fixture-msg]");
     if (fixBtn) {
-      document.getElementById("phoneInput").value = fixBtn.dataset.fixturePhone || "+92-300-5550192";
+      document.getElementById("phoneInput").value = fixBtn.dataset.fixturePhone || "";
       document.getElementById("paymentModeSelect").value = fixBtn.dataset.fixtureMode || "cash";
       document.getElementById("orderTextInput").value = fixBtn.dataset.fixtureMsg;
     }
