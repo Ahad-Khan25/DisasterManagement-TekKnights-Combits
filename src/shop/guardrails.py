@@ -32,6 +32,8 @@ HOUSEHOLD_MAX_BY_UNIT = {
 
 # Priority order for asking strictly ONE clear question at a time
 ISSUE_PRIORITY = {
+    "new_number_credit": 0,
+    "credit_limit_exceeded": 0,
     "duplicate_order": 1,
     "quantity_sanity": 2,
     "unit_conflict": 3,

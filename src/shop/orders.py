@@ -166,6 +166,7 @@ def create_or_draft_order(conn, phone, extracted_items, raw_text="", payment_mod
 
     draft_lines = []
     issues = []
+    requested_value_estimate = 0.0
 
     for idx, it in enumerate(extracted_items or []):
         raw_item = str(it.get("item") or "").strip()
@@ -196,6 +197,8 @@ def create_or_draft_order(conn, phone, extracted_items, raw_text="", payment_mod
 
         u_conv = units.convert_to_sku_unit(q_norm, u_norm, sku_row)
         qty_base = u_conv["qty_in_base"]
+        est_pr = pricing.price_line(sku_row, qty_base, is_sub_unit=u_conv["is_sub_unit"], sub_qty=u_conv["billing_qty"])
+        requested_value_estimate += est_pr["line_total"]
 
         # Check unit conflict on this line
         if u_conv["unit_conflict"]:
@@ -278,8 +281,8 @@ def create_or_draft_order(conn, phone, extracted_items, raw_text="", payment_mod
     disc_total = round(sum(l["discount_applied"] for l in draft_lines), 2)
     grand_total = round(sum(l["line_total"] for l in draft_lines), 2)
 
-    # Credit eligibility check
-    cred = pricing.check_credit_eligibility(cust, grand_total, pmode)
+    # Credit eligibility check (uses max of confirmed in-stock total and requested credit value)
+    cred = pricing.check_credit_eligibility(cust, max(grand_total, round(requested_value_estimate, 2)), pmode)
     if not cred["ok"]:
         issues.insert(0, {
             "idx": -1, "risk_type": cred["risk_type"], "severity": "high",
