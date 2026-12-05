@@ -329,13 +329,24 @@ def create_or_draft_order(conn, phone, extracted_items, raw_text="", payment_mod
         if m_res.get("ambiguous_price_question"):
             cand_opts = []
             for cd in (m_res.get("candidates") or [])[:3]:
-                c_row = cat_by_sku.get(cd["sku"])
-                if c_row:
+                c_sku = cd["sku"] if isinstance(cd, dict) else str(cd)
+                c_row = cat_by_sku.get(c_sku)
+                if c_row and float(c_row.get("stock_qty") or 0) >= qty_base - 1e-9:
                     c_pr = pricing.price_line(c_row, qty_base)
                     cand_opts.append({
                         "label": f"✓ {qty_base:g} {c_row['base_unit']} {c_row['name']} (Rs {c_pr['line_total']:,.0f})",
                         "action": "select_sku", "old_sku": sku_row["sku"], "sku": c_row["sku"], "qty": qty_base, "raw_item": raw_item,
                     })
+            if not cand_opts:
+                for cd in (m_res.get("candidates") or [])[:3]:
+                    c_sku = cd["sku"] if isinstance(cd, dict) else str(cd)
+                    c_row = cat_by_sku.get(c_sku)
+                    if c_row:
+                        c_pr = pricing.price_line(c_row, qty_base)
+                        cand_opts.append({
+                            "label": f"✓ {qty_base:g} {c_row['base_unit']} {c_row['name']} (Rs {c_pr['line_total']:,.0f})",
+                            "action": "select_sku", "old_sku": sku_row["sku"], "sku": c_row["sku"], "qty": qty_base, "raw_item": raw_item,
+                        })
             issues.append({
                 "idx": idx, "risk_type": "price_ambiguity", "severity": "medium",
                 "sku": sku_row["sku"], "candidates": m_res["candidates"], "question": m_res["ambiguous_price_question"],

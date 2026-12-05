@@ -97,6 +97,28 @@ class TestStep3MemoryAndOrders(unittest.TestCase):
         self.assertEqual(m_learned["resolved_by"], "owner_correction")
         self.assertIsNone(m_learned["ambiguous_price_question"])
 
+    def test_brand_new_customer_sample_order_end_to_end(self):
+        from src.shop import pipeline
+        new_phone = "+92-328-1000001"
+        db.upsert_customers(self.conn, [{"phone": new_phone, "name": "Walk-in Customer"}])
+        res = pipeline.process_message(self.conn, new_phone, text="2 kg chawal, dedh dozen anday, aur 1 pack doodh.")
+        self.assertEqual(res["outcome"]["status"], "needs_clarification")
+        oid = res["outcome"]["order"]["order_id"]
+
+        # Step through every pending option (substitute + brand selection) until confirmed!
+        for _ in range(4):
+            bundle = orders.get_order_with_lines(self.conn, oid)
+            if bundle["order"]["status"] == "confirmed":
+                break
+            ctx = json.loads(bundle["order"]["pending_context_json"] or "{}")
+            opts = (ctx.get("primary") or {}).get("options") or []
+            self.assertTrue(len(opts) >= 1)
+            orders.resolve_pending_clarification(self.conn, oid, accepted=True, choice=opts[0])
+
+        final_bundle = orders.get_order_with_lines(self.conn, oid)
+        self.assertEqual(final_bundle["order"]["status"], "confirmed")
+        self.assertGreater(final_bundle["order"]["grand_total"], 0)
+
 
 if __name__ == "__main__":
     unittest.main(verbosity=2)
