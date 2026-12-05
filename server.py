@@ -255,11 +255,14 @@ class ShopHTTPHandler(http.server.BaseHTTPRequestHandler):
                 res = pipeline.process_message(
                     conn, phone, text=txt, filename=fname, file_bytes=fbytes, payment_mode=pmode, sender_role=role
                 )
-                # Automatically broadcast/dispatch the bot's reply over Real-Time WhatsApp when sender is valid
+                # Automatically broadcast/dispatch the full itemized WhatsApp receipt + prompt when sender is valid
                 wa_disp = None
-                if not res.get("blocked_whatsapp") and res.get("reply"):
-                    oid = ((res.get("outcome") or {}).get("order") or {}).get("order_id") or ""
-                    wa_disp = whatsapp_dispatch.send_realtime_whatsapp(conn, phone, res["reply"], order_id=oid, role=role)
+                if not res.get("blocked_whatsapp"):
+                    ord_out = (res.get("outcome") or {}).get("order")
+                    oid = ord_out["order_id"] if ord_out else ""
+                    full_wa_msg = (ord_out.get("whatsapp_text") if ord_out else None) or res.get("reply") or ""
+                    if full_wa_msg:
+                        wa_disp = whatsapp_dispatch.send_realtime_whatsapp(conn, phone, full_wa_msg, order_id=oid, role=role)
                 res["whatsapp_dispatch"] = wa_disp
                 return self._send(200, json.dumps({"result": res, "state": exports.build_dashboard_state(conn)}, ensure_ascii=False))
             except Exception as e:
@@ -270,10 +273,15 @@ class ShopHTTPHandler(http.server.BaseHTTPRequestHandler):
         if p == "/api/shop/order/clarify":
             conn = _get_shop_conn()
             try:
-                res = orders.resolve_pending_clarification(conn, payload["order_id"], accepted=bool(payload.get("accepted", True)))
+                res = orders.resolve_pending_clarification(
+                    conn,
+                    payload["order_id"],
+                    accepted=bool(payload.get("accepted", True)),
+                    choice=payload.get("choice"),
+                )
                 wa_disp = None
                 if res and res.get("order"):
-                    msg = res.get("question") or res.get("whatsapp_text") or ""
+                    msg = res.get("whatsapp_text") or res.get("question") or ""
                     if msg:
                         wa_disp = whatsapp_dispatch.send_realtime_whatsapp(conn, res["order"]["phone"], msg, order_id=res["order"]["order_id"])
                 return self._send(200, json.dumps({"result": res, "whatsapp_dispatch": wa_disp, "state": exports.build_dashboard_state(conn)}, ensure_ascii=False))
@@ -315,12 +323,13 @@ class ShopHTTPHandler(http.server.BaseHTTPRequestHandler):
                     oid = ev["order_id"]
                     rtype = ev["risk_type"]
                     details = json.loads(ev["details_json"] or "{}")
-                    if act == "approve" and oid:
-                        if rtype in ("out_of_stock_substitute", "quantity_sanity"):
-                            c_res = orders.resolve_pending_clarification(conn, oid, accepted=True)
+                    if act in ("approve", "choose") and oid:
+                        opt_choice = payload.get("choice")
+                        if opt_choice or rtype in ("out_of_stock_substitute", "quantity_sanity", "unit_conflict", "price_ambiguity", "history_confirm", "low_confidence"):
+                            c_res = orders.resolve_pending_clarification(conn, oid, accepted=True, choice=opt_choice)
                             if c_res and c_res.get("order"):
                                 wa_disp = whatsapp_dispatch.send_realtime_whatsapp(
-                                    conn, c_res["order"]["phone"], c_res.get("question") or c_res.get("whatsapp_text") or "", order_id=oid
+                                    conn, c_res["order"]["phone"], c_res.get("whatsapp_text") or c_res.get("question") or "", order_id=oid
                                 )
                         elif rtype == "packed_order_edit_blocked":
                             e_ops = details.get("edit_ops") or []

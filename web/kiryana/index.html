@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width,initial-scale=1">
   <title>Kiryana Desk · Order Operations</title>
-  <link rel="stylesheet" href="css/style.css?v=9">
+  <link rel="stylesheet" href="css/style.css?v=10">
 </head>
 <body>
   <aside class="side" id="side">
@@ -428,11 +428,8 @@
           </table>
         </div>
         <div class="sub card" id="sub-banner" style="display:none">
-          <div id="sub-banner-text"></div>
-          <span>
-            <button type="button" class="ok" id="sub-yes">Yes / Accept</button>
-            <button type="button" class="no" id="sub-no">No / Cancel</button>
-          </span>
+          <div id="sub-banner-text" style="flex:1;min-width:240px"></div>
+          <div id="sub-banner-actions" style="display:flex;gap:8px;flex-wrap:wrap"></div>
         </div>
       </section>
 
@@ -448,9 +445,14 @@
         </div>
       </section>
 
-      <!-- OUTPUTS SECTION (PDF EN/UR, WHATSAPP, LIVE STOCK, LEDGER EXPORT) -->
+      <!-- OUTPUTS SECTION (ORDER SELECTOR + PDF EN/UR, WHATSAPP, LIVE STOCK, LEDGER EXPORT) -->
       <section id="outputs" class="rv in">
-        <h2>Verified Outputs <small>instant generation &amp; backend-audited export</small></h2>
+        <h2>Verified Outputs <small>choose any order below to generate its commercial PDF invoice or WhatsApp receipt</small></h2>
+        <div class="wa-bar" style="margin-bottom:14px">
+          <strong style="font-size:14px">🧾 Select Order for Invoice / Receipt Export:</strong>
+          <select id="export-order-select" style="flex:1;min-width:260px;font-weight:600"></select>
+          <span class="muted" id="export-order-meta" style="margin:0;font-size:13px"></span>
+        </div>
         <div class="grid4">
           <div class="card out-card">
             <b>📄 Downloadable PDF Invoice</b>
@@ -519,7 +521,7 @@
     </div>
   </div>
 
-  <script src="/i18n.js?v=9"></script>
-  <script src="js/app.js?v=9"></script>
+  <script src="/i18n.js?v=10"></script>
+  <script src="js/app.js?v=10"></script>
 </body>
 </html>

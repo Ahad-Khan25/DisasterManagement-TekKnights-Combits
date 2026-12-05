@@ -11,120 +11,215 @@ from src.shop import db, orders, pricing, supabase_sync, whatsapp_dispatch
 
 def _load_font(size, bold=False):
     candidates = (
-        ["segoeuib.ttf", "arialbd.ttf", "tahomabd.ttf"]
+        [
+            "segoeuib.ttf", "arialbd.ttf", "tahomabd.ttf",
+            "/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf",
+            "/usr/share/fonts/truetype/liberation/LiberationSans-Bold.ttf",
+            "/usr/share/fonts/truetype/freefont/FreeSansBold.ttf",
+        ]
         if bold
-        else ["segoeui.ttf", "arial.ttf", "tahoma.ttf"]
+        else [
+            "segoeui.ttf", "arial.ttf", "tahoma.ttf",
+            "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf",
+            "/usr/share/fonts/truetype/liberation/LiberationSans-Regular.ttf",
+            "/usr/share/fonts/truetype/freefont/FreeSans.ttf",
+        ]
     )
     for fn in candidates:
         try:
             return ImageFont.truetype(fn, size)
         except Exception:
             continue
-    return ImageFont.load_default()
+    try:
+        return ImageFont.load_default(size=size)
+    except Exception:
+        return ImageFont.load_default()
 
 
 def generate_invoice_pdf_bytes(conn, order_id, lang="bilingual"):
-    """Generate a valid %PDF-1.4 invoice supporting English ('en'), Urdu ('ur'), or Bilingual ('bilingual')
-    with highlighted v2 line diffs, bulk discounts, and customer credit balance."""
+    """Generate an executive-grade commercial %PDF-1.4 invoice supporting English ('en'), Urdu ('ur'), or Bilingual ('bilingual')
+    with full store header, 2-column Bill-To & Khata summary, 7-column itemized table, highlighted v2 diffs, bulk savings, and audit footer."""
     bundle = orders.get_order_with_lines(conn, order_id)
     if not bundle:
         return pdf_export.build_plan_pdf_bytes(f"Order {order_id} not found.", title="Invoice Not Found")
 
     o = bundle["order"]
     lns = bundle["lines"]
-    cust = db.get_customer(conn, o["phone"]) or {"name": o["phone"], "credit_balance": 0.0, "credit_limit": 0.0}
+    cat_by_sku = {c["sku"]: c for c in db.get_catalog(conn)}
+    cust = db.get_customer(conn, o["phone"]) or {
+        "name": o["phone"], "segment": "walk-in / mobile", "credit_balance": 0.0, "credit_limit": 0.0,
+    }
     ver = int(o.get("version") or 1)
+    is_bi = (lang != "en")
 
-    # Render crisp 165-DPI page via Pillow so both English AND Urdu Unicode glyphs render cleanly in valid PDF 1.4
-    width = 1240
-    height = max(1650, 760 + len(lns) * 68)
-    img = Image.new("RGB", (width, height), (248, 250, 249))
+    width = 1360
+    height = max(1850, 980 + max(1, len(lns)) * 66)
+    img = Image.new("RGB", (width, height), (244, 247, 250))
     draw = ImageDraw.Draw(img)
 
-    f_title = _load_font(34, bold=True)
-    f_sub = _load_font(21, bold=False)
-    f_h = _load_font(22, bold=True)
-    f_b = _load_font(20, bold=False)
-    f_sm = _load_font(18, bold=False)
+    f_brand = _load_font(36, bold=True)
+    f_inv_no = _load_font(28, bold=True)
+    f_sub = _load_font(19, bold=False)
+    f_sec = _load_font(18, bold=True)
+    f_h = _load_font(21, bold=True)
+    f_b = _load_font(19, bold=False)
+    f_sm = _load_font(16, bold=False)
+    f_tot = _load_font(25, bold=True)
 
-    # Emerald header banner (#04724D)
-    draw.rectangle([40, 40, width - 40, 175], fill=(4, 114, 77))
-    title_str = (
-        f"KIRYANA & WHOLESALE INVOICE  |  بل / رسید  #{o['order_id']}" + (f" (v{ver} UPDATED)" if ver > 1 else "")
-        if lang != "en"
-        else f"KIRYANA & WHOLESALE STORE — INVOICE #{o['order_id']}" + (f" (v{ver} UPDATED)" if ver > 1 else "")
+    # Outer crisp white invoice sheet
+    draw.rectangle([28, 28, width - 28, height - 28], fill=(255, 255, 255), outline=(210, 222, 218), width=2)
+
+    # 1. Deep Emerald Commercial Header Banner
+    draw.rectangle([28, 28, width - 28, 200], fill=(6, 35, 26))
+    draw.rectangle([28, 192, width - 28, 200], fill=(16, 185, 129))
+    brand_txt = "KIRYANA DESK · WHOLESALE & RETAIL TAX INVOICE"
+    draw.text((64, 54), brand_txt, fill=(255, 255, 255), font=f_brand)
+    sub_hdr = (
+        "Verified Order Operations · Deterministic Pricing & Khata Ledger  |  تصدیق شدہ تجارتی بل"
+        if is_bi else
+        "Verified Order Operations · Deterministic Pricing, Live Stock & Audited Khata Ledger"
     )
-    draw.text((70, 65), title_str, fill=(255, 255, 255), font=f_title)
+    draw.text((64, 104), sub_hdr, fill=(167, 243, 208), font=f_sub)
     draw.text(
-        (70, 120),
-        f"Date: {o['updated_at']}   |   Status: {o['status'].upper()}   |   Payment: {o['payment_mode'].upper()}",
-        fill=(184, 219, 217),
-        font=f_sub,
+        (64, 142),
+        f"Issued (UTC): {o['updated_at']}    |    Created: {o['created_at']}    |    Channel: WhatsApp Verified",
+        fill=(209, 250, 229),
+        font=f_sm,
     )
 
-    # Customer & Credit Summary Card
-    draw.rectangle([40, 200, width - 40, 330], fill=(255, 255, 255), outline=(195, 212, 210), width=2)
-    draw.text((70, 220), f"Customer / گاہک : {cust.get('name', o['phone'])} ({o['phone']})", fill=(15, 25, 30), font=f_h)
-    draw.text(
-        (70, 260),
-        f"Credit Balance / کھاتہ بقایا : Rs {float(cust.get('credit_balance') or 0):,.0f}   |   Credit Limit / حد : Rs {float(cust.get('credit_limit') or 0):,.0f}",
-        fill=(70, 90, 100),
-        font=f_b,
-    )
-    if o.get("delivery_note"):
-        draw.text((70, 294), f"Delivery Note: {o['delivery_note']}", fill=(4, 114, 77), font=f_sm)
+    # Right-aligned Invoice Badge inside Header
+    inv_badge = f"INVOICE #{o['order_id']}" + (f"  [v{ver} UPDATED]" if ver > 1 else "  [v1 ORIGINAL]")
+    draw.rounded_rectangle([width - 430, 50, width - 60, 168], radius=12, fill=(15, 107, 74), outline=(110, 231, 183), width=2)
+    draw.text((width - 405, 66), inv_badge, fill=(255, 255, 255), font=f_inv_no)
+    st_lbl = f"STATUS: {o['status'].upper()}   |   PAY: {o['payment_mode'].upper()}"
+    draw.text((width - 405, 118), st_lbl, fill=(254, 243, 199) if o["status"] == "needs_clarification" else (209, 250, 229), font=f_sec)
 
-    # Table Header
-    y = 360
-    draw.rectangle([40, y, width - 40, y + 52], fill=(230, 242, 240))
-    headers = [
-        (65, "SKU"),
-        (195, "Item / تفصیل"),
-        (640, "Qty / مقدار"),
-        (800, "Rate / نرخ"),
-        (950, "Status"),
-        (1080, "Total / کل"),
+    # 2. Two-Column Metadata Cards: BILL TO (Left) & KHATA / PAYMENT SUMMARY (Right)
+    y_meta = 228
+    # Left Card: Customer & Delivery Details
+    draw.rounded_rectangle([60, y_meta, 685, y_meta + 195], radius=10, fill=(248, 251, 250), outline=(205, 222, 215), width=2)
+    draw.text((84, y_meta + 18), "BILL TO (CUSTOMER DETAILS)" + ("  /  گاہک کی تفصیل" if is_bi else ""), fill=(15, 107, 74), font=f_sec)
+    draw.line([84, y_meta + 46, 660, y_meta + 46], fill=(220, 232, 228), width=1)
+    draw.text((84, y_meta + 58), f"Customer Name :  {cust.get('name') or o['phone']}", fill=(15, 26, 42), font=f_h)
+    draw.text((84, y_meta + 92), f"WhatsApp Phone:  {o['phone']}", fill=(55, 70, 85), font=f_b)
+    draw.text((84, y_meta + 124), f"Account Type  :  {str(cust.get('segment') or 'household').title()} Account", fill=(55, 70, 85), font=f_b)
+    dn_txt = o.get("delivery_note") or "Standard Store Dispatch / Counter Pickup"
+    draw.text((84, y_meta + 156), f"Delivery Note :  {dn_txt[:46]}", fill=(15, 107, 74), font=f_sm)
+
+    # Right Card: Khata & Credit Standing
+    draw.rounded_rectangle([715, y_meta, width - 60, y_meta + 195], radius=10, fill=(248, 251, 250), outline=(205, 222, 215), width=2)
+    draw.text((739, y_meta + 18), "PAYMENT & KHATA LEDGER" + ("  /  کھاتہ اور ادائیگی" if is_bi else ""), fill=(15, 107, 74), font=f_sec)
+    draw.line([739, y_meta + 46, width - 84, y_meta + 46], fill=(220, 232, 228), width=1)
+
+    cur_bal = float(cust.get("credit_balance") or 0.0)
+    cred_lim = float(cust.get("credit_limit") or 0.0)
+    is_conf_cred = o["payment_mode"] == "credit" and o["status"] in ("confirmed", "packed", "delivered")
+    prev_bal = max(0.0, cur_bal - float(o["grand_total"])) if is_conf_cred else cur_bal
+    avail_cred = max(0.0, cred_lim - cur_bal)
+
+    draw.text((739, y_meta + 58), f"Payment Method   :  {o['payment_mode'].upper()} ({'Posted to Khata' if o['payment_mode']=='credit' else 'Cash Settlement'})", fill=(15, 26, 42), font=f_b)
+    draw.text((739, y_meta + 92), f"Previous Balance :  Rs {prev_bal:,.0f}   |   Closing Khata: Rs {cur_bal:,.0f}", fill=(55, 70, 85), font=f_b)
+    draw.text((739, y_meta + 124), f"Credit Limit     :  Rs {cred_lim:,.0f}   |   Available Limit: Rs {avail_cred:,.0f}", fill=(55, 70, 85), font=f_b)
+    draw.text((739, y_meta + 156), f"Audit Reference  :  {(o.get('msg_hash') or o['order_id'])[:18].upper()}", fill=(100, 116, 139), font=f_sm)
+
+    # 3. 7-Column Detailed Line-Item Table
+    y = y_meta + 225
+    draw.rectangle([60, y, width - 60, y + 54], fill=(15, 107, 74))
+    cols = [
+        (78, "#"),
+        (125, "SKU"),
+        (255, "Item Description & Brand" + (" / تفصیل" if is_bi else "")),
+        (690, "Qty & Unit"),
+        (850, "Retail Rate"),
+        (1005, "Applied / Bulk"),
+        (1170, "Line Total"),
     ]
-    for x_pos, h_txt in headers:
-        draw.text((x_pos, y + 13), h_txt, fill=(10, 45, 32), font=f_h)
-    y += 58
+    for cx, ctitle in cols:
+        draw.text((cx, y + 15), ctitle, fill=(255, 255, 255), font=f_sec)
+    y += 56
 
-    for ln in lns:
-        tag = ln.get("change_tag") or "unchanged"
-        row_bg = (
-            (253, 236, 236) if tag == "removed"
-            else ((254, 247, 218) if tag in ("updated", "added", "substituted") and ver > 1 else (255, 255, 255))
-        )
-        draw.rectangle([40, y, width - 40, y + 58], fill=row_bg, outline=(225, 233, 232), width=1)
-        txt_col = (165, 50, 40) if tag == "removed" else (18, 28, 34)
+    active_count = 0
+    if not lns:
+        draw.rectangle([60, y, width - 60, y + 64], fill=(254, 249, 235), outline=(225, 233, 232), width=1)
+        q_note = o.get("pending_question") or "Awaiting item confirmation."
+        draw.text((84, y + 20), f"Pending Clarification: {q_note[:105]}", fill=(180, 83, 9), font=f_b)
+        y += 66
+    else:
+        for idx, ln in enumerate(lns, 1):
+            tag = ln.get("change_tag") or "unchanged"
+            if tag != "removed":
+                active_count += 1
+            zebra = (250, 252, 251) if idx % 2 == 0 else (255, 255, 255)
+            row_bg = (
+                (254, 242, 242) if tag == "removed"
+                else ((254, 249, 195) if tag in ("updated", "added", "substituted") and ver > 1 else zebra)
+            )
+            draw.rectangle([60, y, width - 60, y + 60], fill=row_bg, outline=(226, 234, 231), width=1)
+            txt_col = (185, 28, 28) if tag == "removed" else (15, 26, 42)
 
-        qty_lbl = f"{ln['prev_qty'] or ln['qty']:g} {ln['unit']}" if tag == "removed" else f"{ln['qty']:g} {ln['unit']}"
-        if tag == "updated" and ln.get("prev_qty") is not None:
-            qty_lbl += f" (was {ln['prev_qty']:g})"
+            cat_item = cat_by_sku.get(ln["sku"]) or {}
+            brand_str = f" [{cat_item['brand']}]" if cat_item.get("brand") else ""
+            desc_str = f"{ln['item_name']}{brand_str}"
+            if tag != "unchanged":
+                desc_str += f"  ({tag.upper()})"
 
-        draw.text((65, y + 16), str(ln["sku"]), fill=txt_col, font=f_b)
-        draw.text((195, y + 16), str(ln["item_name"])[:34], fill=txt_col, font=f_b)
-        draw.text((640, y + 16), qty_lbl, fill=txt_col, font=f_b)
-        draw.text((800, y + 16), f"Rs {ln['unit_price_applied']:g}", fill=txt_col, font=f_b)
-        draw.text((950, y + 16), tag.upper(), fill=(4, 114, 77) if tag != "removed" else txt_col, font=f_sm)
-        draw.text((1080, y + 16), "REMOVED" if tag == "removed" else f"Rs {ln['line_total']:,.0f}", fill=txt_col, font=f_h)
-        y += 60
+            qty_lbl = f"{ln['prev_qty'] or ln['qty']:g} {ln['unit']}" if tag == "removed" else f"{ln['qty']:g} {ln['unit']}"
+            if tag == "updated" and ln.get("prev_qty") is not None:
+                qty_lbl += f" (was {ln['prev_qty']:g})"
 
-    # Totals Footer Box
-    y += 24
-    draw.rectangle([640, y, width - 40, y + 175], fill=(255, 255, 255), outline=(4, 114, 77), width=2)
-    draw.text((670, y + 20), f"Subtotal / ذیلی کل : Rs {o['subtotal']:,.0f}", fill=(40, 55, 62), font=f_b)
-    draw.text((670, y + 60), f"Bulk Discount / رعایت : -Rs {o['discount_total']:,.0f}", fill=(4, 114, 77), font=f_b)
-    draw.line([665, y + 102, width - 65, y + 102], fill=(195, 212, 210), width=2)
+            base_rate = float(ln.get("base_unit_price") or ln["unit_price_applied"])
+            app_rate = float(ln["unit_price_applied"])
+            disc_amt = float(ln.get("discount_applied") or 0.0)
+            rate_lbl = f"Rs {app_rate:,.0f}" + (f" (-Rs {disc_amt:,.0f})" if disc_amt > 0 else "")
+
+            draw.text((78, y + 18), str(idx), fill=txt_col, font=f_b)
+            draw.text((125, y + 18), str(ln["sku"]), fill=(15, 107, 74) if tag != "removed" else txt_col, font=f_sec)
+            draw.text((255, y + 18), desc_str[:42], fill=txt_col, font=f_b)
+            draw.text((690, y + 18), qty_lbl, fill=txt_col, font=f_b)
+            draw.text((850, y + 18), f"Rs {base_rate:,.0f}/{ln['unit']}", fill=(90, 105, 120), font=f_sm)
+            draw.text((1005, y + 18), rate_lbl, fill=(15, 107, 74) if disc_amt > 0 else txt_col, font=f_b)
+            draw.text((1170, y + 18), "REMOVED" if tag == "removed" else f"Rs {float(ln['line_total']):,.0f}", fill=txt_col, font=f_h)
+            y += 60
+
+    # Optional Pending Question Callout Banner
+    if o.get("pending_question"):
+        y += 14
+        draw.rounded_rectangle([60, y, width - 60, y + 60], radius=8, fill=(255, 251, 235), outline=(217, 119, 6), width=2)
+        draw.text((84, y + 18), f"PENDING CLARIFICATION: {o['pending_question'][:108]}", fill=(180, 83, 9), font=f_sec)
+        y += 64
+
+    # 4. Left Notes + Right Totals Summary Card
+    y += 26
+    draw.rounded_rectangle([60, y, 710, y + 205], radius=10, fill=(248, 251, 250), outline=(215, 228, 223), width=1)
+    draw.text((84, y + 18), "INVOICE NOTES & VERIFICATION", fill=(15, 107, 74), font=f_sec)
+    draw.text((84, y + 54), f"• Active Line Items : {active_count} item(s)   |   Invoice Version: v{ver}", fill=(55, 70, 85), font=f_b)
+    draw.text((84, y + 88), "• Pricing Engine    : 100% Deterministic Python Math (0 LLM calls on totals)", fill=(55, 70, 85), font=f_sm)
+    draw.text((84, y + 118), "• Bulk Discounts    : Auto-applied when line qty meets wholesale tier threshold", fill=(55, 70, 85), font=f_sm)
+    draw.text((84, y + 154), "Authorized Store Stamp / Signature: ___________________________", fill=(90, 105, 120), font=f_sm)
+
+    draw.rounded_rectangle([740, y, width - 60, y + 205], radius=10, fill=(255, 255, 255), outline=(15, 107, 74), width=3)
+    draw.text((768, y + 20), "Gross Subtotal" + (" / ذیلی کل" if is_bi else ""), fill=(55, 70, 85), font=f_b)
+    draw.text((1145, y + 20), f"Rs {float(o['subtotal']):,.0f}", fill=(15, 26, 42), font=f_h)
+
+    draw.text((768, y + 62), "Bulk Tier Savings" + (" / رعایت" if is_bi else ""), fill=(15, 107, 74), font=f_b)
+    draw.text((1145, y + 62), f"- Rs {float(o['discount_total']):,.0f}", fill=(15, 107, 74), font=f_h)
+
+    draw.line([764, y + 106, width - 84, y + 106], fill=(205, 222, 215), width=2)
+    draw.rectangle([743, y + 114, width - 63, y + 202], fill=(236, 253, 245))
+    draw.text((768, y + 140), "NET PAYABLE" + (" / کل قابل ادا" if is_bi else ""), fill=(6, 35, 26), font=f_tot)
+    draw.text((1125, y + 140), f"Rs {float(o['grand_total']):,.0f}", fill=(15, 107, 74), font=f_tot)
+
+    y_end = y + 245
     draw.text(
-        (670, y + 116),
-        f"Grand Total / کل قابل ادا : Rs {o['grand_total']:,.0f}",
-        fill=(4, 114, 77),
-        font=f_h,
+        (60, y_end - 22),
+        "Thank you for your business! Computer-generated commercial invoice from Kiryana Desk Order Operations.",
+        fill=(110, 125, 140),
+        font=f_sm,
     )
 
     buf = io.BytesIO()
-    img.crop((0, 0, width, min(height, y + 230))).save(buf, format="PDF", resolution=165.0)
+    final_img = img.crop((0, 0, width, min(height, y_end + 18)))
+    final_img.save(buf, format="PDF", resolution=165.0)
     return buf.getvalue()
 
 
@@ -251,6 +346,7 @@ def build_dashboard_state(conn):
             ]
         else:
             d["items_summary"] = det.get("items_summary") or []
+        d["options"] = det.get("options") or []
         d["summary"] = d.get("question_asked") or d.get("risk_type") or ""
         decisions.append(d)
 

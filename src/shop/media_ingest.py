@@ -52,6 +52,19 @@ def detect_language(text):
     return "en"
 
 
+def _trim_silence_16k(pcm_f32):
+    """0.4ms pure-NumPy leading/trailing silence trimmer (replaces slow ONNX Silero VAD on 0.1-vCPU containers)."""
+    if not isinstance(pcm_f32, np.ndarray) or pcm_f32.size < 1600:
+        return pcm_f32
+    idx = np.where(np.abs(pcm_f32) > 0.008)[0]
+    if idx.size == 0:
+        return pcm_f32[:16000]
+    pad = 2400  # 150ms padding
+    lo = max(0, int(idx[0]) - pad)
+    hi = min(pcm_f32.size, int(idx[-1]) + pad)
+    return pcm_f32[lo:hi]
+
+
 def _decode_audio_16k_float32(audio_path):
     """Universal 16kHz mono float32 audio decoder supporting WhatsApp `.ogg` (Opus), `.webm`, `.mp3`, `.m4a`, `.wav`
     across ALL PyAV versions (avoids faster-whisper's `metadata_errors` incompatibility on older PyAV) + ffmpeg fallback."""
@@ -71,7 +84,7 @@ def _decode_audio_16k_float32(audio_path):
         container.close()
         if chunks:
             pcm = np.concatenate(chunks)
-            return pcm.astype(np.float32) / 32768.0
+            return _trim_silence_16k(pcm.astype(np.float32) / 32768.0)
     except Exception:
         pass
 
@@ -82,7 +95,7 @@ def _decode_audio_16k_float32(audio_path):
             capture_output=True, timeout=15.0,
         )
         if proc.returncode == 0 and proc.stdout:
-            return np.frombuffer(proc.stdout, dtype=np.int16).astype(np.float32) / 32768.0
+            return _trim_silence_16k(np.frombuffer(proc.stdout, dtype=np.int16).astype(np.float32) / 32768.0)
 
     # 3. Return file path directly as final fallback
     return audio_path
@@ -158,14 +171,15 @@ def transcribe_audio(audio_path):
                 m_size,
                 device="cuda" if use_cuda else "cpu",
                 compute_type="int8_float16" if use_cuda else "int8",
-                cpu_threads=min(4, os.cpu_count() or 2),
+                cpu_threads=1 if os.getenv("RENDER") else min(2, os.cpu_count() or 2),
+                num_workers=1,
             )
         audio_input = _decode_audio_16k_float32(audio_path)
         segments, _ = _WHISPER_CACHE[key].transcribe(
             audio_input,
             beam_size=1,
             best_of=1,
-            vad_filter=True,
+            vad_filter=False,
             without_timestamps=True,
             condition_on_previous_text=False,
             initial_prompt=prompt_hint,

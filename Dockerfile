@@ -4,11 +4,16 @@ WORKDIR /app
 
 ENV PYTHONDONTWRITEBYTECODE=1 \
     PYTHONUNBUFFERED=1 \
-    HF_HOME=/app/.hf_cache
+    HF_HOME=/app/.hf_cache \
+    OMP_NUM_THREADS=1 \
+    MKL_NUM_THREADS=1 \
+    OPENBLAS_NUM_THREADS=1 \
+    ORT_INTRA_OP_NUM_THREADS=1
 
 RUN apt-get update && apt-get install -y --no-install-recommends \
     ffmpeg \
     tesseract-ocr \
+    fonts-dejavu-core \
     libgl1 \
     libglib2.0-0 \
     libgomp1 \
@@ -17,7 +22,7 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
 COPY requirements.txt /app/requirements.txt
 RUN pip install --no-cache-dir -r /app/requirements.txt && \
     pip install --no-cache-dir --force-reinstall --no-deps opencv-python-headless && \
-    python -c "import faster_whisper; faster_whisper.WhisperModel('tiny', device='cpu', compute_type='int8'); from rapidocr_onnxruntime import RapidOCR; RapidOCR()"
+    python -c "import faster_whisper; faster_whisper.WhisperModel('tiny', device='cpu', compute_type='int8', cpu_threads=1); from rapidocr_onnxruntime import RapidOCR; RapidOCR()"
 
 COPY . /app
 

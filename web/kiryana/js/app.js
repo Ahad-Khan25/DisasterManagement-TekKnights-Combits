@@ -514,6 +514,7 @@ function renderAll(st) {
   renderPastOrders(st.past_orders || []);
   renderPreferenceBars(st.customer_preferences || [], cat);
   renderInvoicePanel();
+  renderExportOrderSelector(st);
   renderPendingBanner();
   renderOwnerDashboard(st);
   renderWhatsAppOutbox(st);
@@ -835,31 +836,60 @@ $('#btn-mark-delivered').onclick = async () => {
   say(`✅ Order <b>${esc(ord.order_id)}</b> marked as <b>DELIVERED</b>.`);
 };
 
-// Dynamic Pending Clarification / Substitute Banner
+// Dynamic Pending Clarification / Multi-Option Choice Banner (Strictly Isolated to Active Selected Order!)
 function renderPendingBanner() {
   const banner = $('#sub-banner');
   const txtBox = $('#sub-banner-text');
-  if (!banner || !txtBox) return;
-  const pendingOrd = (APP.state?.orders || []).find(o => o.order_id === APP.selectedOrderId && o.status === 'needs_clarification')
-    || (APP.state?.orders || []).find(o => o.status === 'needs_clarification');
-  if (!pendingOrd || !pendingOrd.pending_question) {
+  const actBox = $('#sub-banner-actions');
+  if (!banner || !txtBox || !actBox) return;
+  const curOrd = getSelectedOrder();
+  if (!curOrd || curOrd.status !== 'needs_clarification' || !curOrd.pending_question) {
     banner.style.display = 'none';
     return;
   }
   banner.style.display = 'flex';
-  txtBox.innerHTML = `<b>Pending Clarification (${esc(pendingOrd.order_id)}):</b> ${esc(pendingOrd.pending_question)}`;
-  $('#sub-yes').onclick = async () => {
-    const res = await apiPost('/api/shop/order/clarify', { order_id: pendingOrd.order_id, accepted: true });
-    const r = res.result || {};
-    say(esc(r.question || r.whatsapp_text || `Accepted clarification for ${pendingOrd.order_id}.`), r.question ? 'w' : '');
-    if (res.state) renderAll(res.state);
-  };
-  $('#sub-no').onclick = async () => {
-    const res = await apiPost('/api/shop/order/clarify', { order_id: pendingOrd.order_id, accepted: false });
-    const r = res.result || {};
-    say(esc(r.question || r.whatsapp_text || `Declined option on ${pendingOrd.order_id}.`), 'w');
-    if (res.state) renderAll(res.state);
-  };
+  let ctx = {};
+  try { ctx = JSON.parse(curOrd.pending_context_json || '{}'); } catch {}
+  const opts = ctx?.primary?.options || [];
+  txtBox.innerHTML = `<b>Action Needed (${esc(curOrd.order_id)}):</b> ${esc(curOrd.pending_question)}`;
+
+  if (opts.length) {
+    actBox.innerHTML = opts.map((op, idx) =>
+      `<button type="button" class="ok sub-opt-btn" data-opt="${idx}">${esc(op.label)}</button>`
+    ).join('') + `<button type="button" class="no" id="sub-cancel-btn">✕ Cancel Order</button>`;
+    actBox.querySelectorAll('.sub-opt-btn').forEach(btn => {
+      btn.onclick = async () => {
+        const chosen = opts[+btn.dataset.opt];
+        const res = await apiPost('/api/shop/order/clarify', { order_id: curOrd.order_id, accepted: true, choice: chosen });
+        const r = res.result || {};
+        if (r.order?.whatsapp_text && $('#wa-send-msg')) $('#wa-send-msg').value = r.order.whatsapp_text;
+        say(esc(r.question || r.whatsapp_text || 'Confirmed.'), r.question ? 'w' : '', curOrd.phone);
+        if (res.state) renderAll(res.state);
+      };
+    });
+    const cBtn = $('#sub-cancel-btn');
+    if (cBtn) {
+      cBtn.onclick = async () => {
+        const res = await apiPost('/api/shop/order/clarify', { order_id: curOrd.order_id, accepted: false });
+        say(`Order ${esc(curOrd.order_id)} cancelled.`, 'w', curOrd.phone);
+        if (res.state) renderAll(res.state);
+      };
+    }
+  } else {
+    actBox.innerHTML = `<button type="button" class="ok" id="sub-yes">✓ Confirm / Accept</button><button type="button" class="no" id="sub-no">✕ Cancel</button>`;
+    $('#sub-yes').onclick = async () => {
+      const res = await apiPost('/api/shop/order/clarify', { order_id: curOrd.order_id, accepted: true });
+      const r = res.result || {};
+      if (r.order?.whatsapp_text && $('#wa-send-msg')) $('#wa-send-msg').value = r.order.whatsapp_text;
+      say(esc(r.question || r.whatsapp_text || 'Confirmed.'), r.question ? 'w' : '', curOrd.phone);
+      if (res.state) renderAll(res.state);
+    };
+    $('#sub-no').onclick = async () => {
+      const res = await apiPost('/api/shop/order/clarify', { order_id: curOrd.order_id, accepted: false });
+      say(`Declined option on ${esc(curOrd.order_id)}.`, 'w', curOrd.phone);
+      if (res.state) renderAll(res.state);
+    };
+  }
 }
 
 // Dedicated Owner Dashboard Rendering (Kanban + Decision Queue + Radar Pulse + Directory)
@@ -929,14 +959,19 @@ function renderOwnerDashboard(st) {
   if (!dq.length) {
     dqBox.innerHTML = '<p class="muted">All clear — 0 pending risk/credit/complaint items.</p>';
   } else {
-    dqBox.innerHTML = dq.map(d => {
+    dqBox.innerHTML = dq.map((d, dIdx) => {
       const rLbl = RISK_LABELS[d.risk_type] || `[${(d.risk_type || 'APPROVAL').toUpperCase()}]`;
       const sumTxt = String(d.summary || d.question_asked || d.risk_type || '');
       const rawMsg = String(d.raw_text || '').trim();
       const itemsArr = d.items_summary || [];
+      const opts = d.options || [];
       const totBadge = d.grand_total != null
         ? ` · <b style="color:var(--g)">Rs ${Math.round(Number(d.grand_total)).toLocaleString()}</b> (${esc(d.payment_mode || 'cash')})`
         : '';
+      const optBtnsHtml = opts.length
+        ? opts.map((op, oIdx) => `<button type="button" class="ok dq-opt-act" data-didx="${dIdx}" data-oidx="${oIdx}">${esc(op.label)}</button>`).join('')
+        : `<button type="button" class="ok dq-act" data-id="${d.id}" data-act="approve">✓ Approve / Confirm</button>`;
+
       return `
       <div class="row" style="align-items:flex-start;padding:12px 0">
         <div style="flex:1;min-width:240px;line-height:1.5">
@@ -951,11 +986,25 @@ function renderOwnerDashboard(st) {
         </div>
         <div style="display:flex;gap:6px;flex-wrap:wrap;align-items:center">
           <button type="button" class="b2-sm dq-chat" data-ph="${esc(d.phone)}" data-oid="${esc(d.order_id || '')}">Open Chat</button>
-          <button type="button" class="ok dq-act" data-id="${d.id}" data-act="approve">Approve / Confirm</button>
-          <button type="button" class="no dq-act" data-id="${d.id}" data-act="reject">Reject</button>
+          ${optBtnsHtml}
+          <button type="button" class="no dq-act" data-id="${d.id}" data-act="reject">✕ Reject</button>
         </div>
       </div>`;
     }).join('');
+
+    $$('.dq-opt-act').forEach(btn => {
+      btn.onclick = async () => {
+        const dItem = dq[+btn.dataset.didx];
+        const chosen = (dItem?.options || [])[+btn.dataset.oidx];
+        if (!dItem) return;
+        const res = await apiPost('/api/shop/decision/resolve', {
+          id: Number(dItem.id),
+          action: 'choose',
+          choice: chosen
+        });
+        if (res.state) renderAll(res.state);
+      };
+    });
 
     $$('.dq-chat').forEach(btn => {
       btn.onclick = async () => {
@@ -1285,6 +1334,8 @@ async function submitToBackend({ text, filename, data_b64, fixture_media, source
 
   if (ord?.order_id) {
     APP.selectedOrderId = ord.order_id;
+    APP.exportOrderId = ord.order_id;
+    if (ord.whatsapp_text && $('#wa-send-msg')) $('#wa-send-msg').value = ord.whatsapp_text;
     APP.lastChangedSkus = (outcome.lines || [])
       .filter(l => ['updated', 'added', 'substituted'].includes(l.change_tag))
       .map(l => l.sku);
@@ -1474,18 +1525,57 @@ $('#btn-reset-seed').onclick = async () => {
   renderChatThread();
 };
 
+// Order Picker for Verified Outputs (Allows Generating Invoice / Receipt for ANY Store Order!)
+function getAllStoreOrders() {
+  const list = [...(APP.state?.orders || [])];
+  (APP.state?.past_orders || []).forEach(po => {
+    if (!list.some(x => x.order_id === po.order_id)) list.push(po);
+  });
+  return list;
+}
+
+function renderExportOrderSelector(st) {
+  const sel = $('#export-order-select');
+  const meta = $('#export-order-meta');
+  if (!sel) return;
+  const all = getAllStoreOrders();
+  if (!all.length) {
+    sel.innerHTML = '<option value="">No orders created yet</option>';
+    if (meta) meta.textContent = '';
+    return;
+  }
+  const curExportId = APP.exportOrderId && all.some(o => o.order_id === APP.exportOrderId)
+    ? APP.exportOrderId
+    : (APP.selectedOrderId && all.some(o => o.order_id === APP.selectedOrderId) ? APP.selectedOrderId : all[0].order_id);
+  APP.exportOrderId = curExportId;
+
+  sel.innerHTML = all.map(o => {
+    const lns = (o.lines || []).filter(l => l.change_tag !== 'removed');
+    return `<option value="${esc(o.order_id)}" ${o.order_id === curExportId ? 'selected' : ''}>${esc(o.order_id)} · ${esc(o.customer_name || o.phone)} · Rs ${Math.round(Number(o.grand_total || 0)).toLocaleString()} · ${esc(o.status.toUpperCase())} (v${o.version || 1}, ${lns.length} items)</option>`;
+  }).join('');
+
+  const picked = all.find(o => o.order_id === curExportId);
+  if (meta && picked) {
+    meta.textContent = `Phone: ${picked.phone} · Updated: ${picked.updated_at || picked.created_at || ''}`;
+  }
+  sel.onchange = () => {
+    APP.exportOrderId = sel.value;
+    renderExportOrderSelector(st);
+  };
+}
+
 // 4 Verified Backend Exports (PDF English, PDF Urdu/Bilingual, WhatsApp Receipt, Stock CSV, Ledger CSV)
 $('#dl-pdf-en').onclick = () => {
-  const oid = APP.selectedOrderId || '';
+  const oid = $('#export-order-select')?.value || APP.exportOrderId || APP.selectedOrderId || '';
   window.open(`/api/shop/export/invoice.pdf?order_id=${encodeURIComponent(oid)}&lang=en`, '_blank');
 };
 $('#dl-pdf-ur').onclick = () => {
-  const oid = APP.selectedOrderId || '';
+  const oid = $('#export-order-select')?.value || APP.exportOrderId || APP.selectedOrderId || '';
   window.open(`/api/shop/export/invoice.pdf?order_id=${encodeURIComponent(oid)}&lang=bilingual`, '_blank');
 };
 $('#btn-wa-copy').onclick = async () => {
-  const ord = getSelectedOrder();
-  const oid = ord?.order_id || '';
+  const oid = $('#export-order-select')?.value || APP.exportOrderId || APP.selectedOrderId || '';
+  const ord = getAllStoreOrders().find(o => o.order_id === oid) || getSelectedOrder();
   if (ord?.whatsapp_text && navigator.clipboard) {
     navigator.clipboard.writeText(ord.whatsapp_text).catch(() => {});
   }
