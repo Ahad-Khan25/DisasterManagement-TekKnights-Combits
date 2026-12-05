@@ -1,4 +1,4 @@
-"""Zero-dependency PDF 1.4 generator for exporting the Final Relief Operations Plan & Audit Trace."""
+"""Zero-dependency PDF 1.4 generator for exporting Kiryana & Wholesale Order Receipts & Summaries."""
 
 
 def _pdf_escape(text):
@@ -33,7 +33,7 @@ def _wrap_line(line, max_chars=94):
     return out
 
 
-def build_plan_pdf_bytes(text_content, title="Flood Relief Operations Plan & Audit Trace"):
+def build_plan_pdf_bytes(text_content, title="Kiryana & Wholesale Order Operations Invoice"):
     """Render `text_content` into a clean multi-page Letter PDF (612 x 792 pt) with Emerald header."""
     raw_lines = (text_content or "").splitlines()
     wrapped = []
@@ -42,7 +42,7 @@ def build_plan_pdf_bytes(text_content, title="Flood Relief Operations Plan & Aud
             wrapped.append(("RULE", ""))
             continue
         for w in _wrap_line(ln, 94):
-            is_bold = w.startswith("[") or w.startswith("RELIEF ") or w.startswith("SECTION ") or w.startswith("FIVE ") or w.startswith("OPEN ") or w.startswith("  CUMULATIVE")
+            is_bold = w.startswith("[") or w.startswith("ORDER ") or w.startswith("INVOICE ") or w.startswith("TOTAL")
             wrapped.append(("BOLD" if is_bold else "REG", w))
 
     lines_per_page = 52

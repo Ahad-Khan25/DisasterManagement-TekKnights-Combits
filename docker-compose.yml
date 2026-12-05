@@ -1,10 +1,10 @@
 services:
-  relief-planner:
+  kiryana-desk:
     build:
       context: .
       dockerfile: Dockerfile
-    image: relief-operations-planner:latest
-    container_name: relief-operations-planner
+    image: kiryana-order-operations:latest
+    container_name: kiryana-order-operations
     ports:
       - "8000:8000"
     env_file:

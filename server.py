@@ -1,8 +1,7 @@
 """Zero-dependency HTTP server for HackSphere Round 2 Kiryana & Wholesale Shop Operations (`python server.py`)."""
-import base64, http.server, json, os, shutil, tempfile, urllib.parse
-from src.core import llm, orchestrator, state
-from src.relief import report
-from src.shop import db, exports, memory, orders, pipeline, supabase_sync, whatsapp_validator
+import base64, http.server, json, os, tempfile, urllib.parse
+from src.core import llm
+from src.shop import db, exports, memory, orders, pipeline, supabase_sync, units, whatsapp_dispatch, whatsapp_validator
 
 STATIC_FILES = {
     "/": ("web/kiryana/index.html", "text/html; charset=utf-8"),
@@ -11,14 +10,6 @@ STATIC_FILES = {
     "/home.html": ("web/kiryana/index.html", "text/html; charset=utf-8"),
     "/css/style.css": ("web/kiryana/css/style.css", "text/css; charset=utf-8"),
     "/js/app.js": ("web/kiryana/js/app.js", "application/javascript; charset=utf-8"),
-    "/legacy-shop.html": ("web/shop.html", "text/html; charset=utf-8"),
-    "/relief.html": ("web/home.html", "text/html; charset=utf-8"),
-    "/styles.css": ("web/styles.css", "text/css; charset=utf-8"),
-    "/dashboard.css": ("web/dashboard.css", "text/css; charset=utf-8"),
-    "/app.js": ("web/app.js", "application/javascript; charset=utf-8"),
-    "/dashboard.js": ("web/dashboard.js", "application/javascript; charset=utf-8"),
-    "/shop.js": ("web/shop.js", "application/javascript; charset=utf-8"),
-    "/file-parser.js": ("web/file-parser.js", "application/javascript; charset=utf-8"),
     "/i18n.js": ("web/i18n.js", "application/javascript; charset=utf-8"),
     "/fixture/sample_handwritten_list.png": ("data/fixtures/sample_handwritten_list.png", "image/png"),
     "/fixture/sample_voice_order.wav": ("data/fixtures/sample_voice_order.wav", "audio/wav"),
@@ -55,7 +46,11 @@ class ShopHTTPHandler(http.server.BaseHTTPRequestHandler):
         if p == "/api/health":
             h = llm.health_check()
             h["memory_sync"] = supabase_sync.sync_status()
+            h["whatsapp_gateway"] = whatsapp_dispatch.get_gateway_status()
             return self._send(200, json.dumps(h))
+
+        if p == "/api/shop/whatsapp/config":
+            return self._send(200, json.dumps(whatsapp_dispatch.get_gateway_status()))
 
         if p == "/api/shop/whatsapp/check":
             phone = (qs.get("phone") or [""])[0]
@@ -88,7 +83,7 @@ class ShopHTTPHandler(http.server.BaseHTTPRequestHandler):
             conn = _get_shop_conn()
             try:
                 if not oid:
-                    row = conn.execute("SELECT order_id FROM orders WHERE msg_hash NOT LIKE 'seed-%' ORDER BY updated_at DESC LIMIT 1").fetchone()
+                    row = conn.execute("SELECT order_id FROM orders WHERE msg_hash NOT LIKE 'seed-%' ORDER BY updated_at DESC, rowid DESC LIMIT 1").fetchone()
                     oid = row["order_id"] if row else ""
                 pdf_b = exports.generate_invoice_pdf_bytes(conn, oid, lang=lang)
                 return self._send(
@@ -102,6 +97,9 @@ class ShopHTTPHandler(http.server.BaseHTTPRequestHandler):
             oid = (qs.get("order_id") or [""])[0]
             conn = _get_shop_conn()
             try:
+                if not oid:
+                    row = conn.execute("SELECT order_id FROM orders WHERE msg_hash NOT LIKE 'seed-%' ORDER BY updated_at DESC, rowid DESC LIMIT 1").fetchone()
+                    oid = row["order_id"] if row else ""
                 bundle = orders.get_order_with_lines(conn, oid)
                 txt = (bundle["order"]["whatsapp_text"] if bundle else "No order selected.")
                 return self._send(
@@ -131,11 +129,6 @@ class ShopHTTPHandler(http.server.BaseHTTPRequestHandler):
             finally:
                 conn.close()
 
-        # Legacy Round 1 endpoints preserved for backward compatibility
-        if p == "/api/state":
-            st = state.load_state()
-            return self._send(200, json.dumps(report.build_ui_payload(st, include_health=True)))
-
         if p in STATIC_FILES:
             fpath, ctype = STATIC_FILES[p]
             if os.path.exists(fpath):
@@ -148,6 +141,24 @@ class ShopHTTPHandler(http.server.BaseHTTPRequestHandler):
         p = self.path.split("?")[0]
         length = int(self.headers.get("Content-Length", 0))
         payload = json.loads(self.rfile.read(length) or b"{}")
+
+        if p == "/api/shop/whatsapp/config":
+            st_cfg = whatsapp_dispatch.update_runtime_gateway_config(payload)
+            return self._send(200, json.dumps({"ok": True, "whatsapp_gateway": st_cfg}))
+
+        if p == "/api/shop/whatsapp/send":
+            conn = _get_shop_conn()
+            try:
+                disp = whatsapp_dispatch.send_realtime_whatsapp(
+                    conn,
+                    payload.get("phone") or "",
+                    payload.get("message") or "",
+                    order_id=payload.get("order_id") or "",
+                    role=payload.get("role") or "customer",
+                )
+                return self._send(200, json.dumps({"dispatch": disp, "state": exports.build_dashboard_state(conn)}, ensure_ascii=False))
+            finally:
+                conn.close()
 
         if p == "/api/shop/seed":
             if payload.get("data_b64"):
@@ -188,6 +199,12 @@ class ShopHTTPHandler(http.server.BaseHTTPRequestHandler):
                 res = pipeline.process_message(
                     conn, phone, text=txt, filename=fname, file_bytes=fbytes, payment_mode=pmode, sender_role=role
                 )
+                # Automatically broadcast/dispatch the bot's reply over Real-Time WhatsApp when sender is valid
+                wa_disp = None
+                if not res.get("blocked_whatsapp") and res.get("reply"):
+                    oid = ((res.get("outcome") or {}).get("order") or {}).get("order_id") or ""
+                    wa_disp = whatsapp_dispatch.send_realtime_whatsapp(conn, phone, res["reply"], order_id=oid, role=role)
+                res["whatsapp_dispatch"] = wa_disp
                 return self._send(200, json.dumps({"result": res, "state": exports.build_dashboard_state(conn)}, ensure_ascii=False))
             except Exception as e:
                 return self._send(200, json.dumps({"error": str(e), "state": exports.build_dashboard_state(conn)}, ensure_ascii=False))
@@ -198,7 +215,12 @@ class ShopHTTPHandler(http.server.BaseHTTPRequestHandler):
             conn = _get_shop_conn()
             try:
                 res = orders.resolve_pending_clarification(conn, payload["order_id"], accepted=bool(payload.get("accepted", True)))
-                return self._send(200, json.dumps({"result": res, "state": exports.build_dashboard_state(conn)}, ensure_ascii=False))
+                wa_disp = None
+                if res and res.get("order"):
+                    msg = res.get("question") or res.get("whatsapp_text") or ""
+                    if msg:
+                        wa_disp = whatsapp_dispatch.send_realtime_whatsapp(conn, res["order"]["phone"], msg, order_id=res["order"]["order_id"])
+                return self._send(200, json.dumps({"result": res, "whatsapp_dispatch": wa_disp, "state": exports.build_dashboard_state(conn)}, ensure_ascii=False))
             finally:
                 conn.close()
 
@@ -232,22 +254,56 @@ class ShopHTTPHandler(http.server.BaseHTTPRequestHandler):
                 rid = int(payload["id"])
                 act = payload.get("action")  # approve | reject | correct_sku
                 ev = conn.execute("SELECT * FROM risk_events WHERE id = ?", (rid,)).fetchone()
+                wa_disp = None
                 if ev:
                     oid = ev["order_id"]
+                    rtype = ev["risk_type"]
+                    details = json.loads(ev["details_json"] or "{}")
                     if act == "approve" and oid:
-                        # Force-confirm credit/flagged order on owner one-tap approval
-                        bundle = orders.get_order_with_lines(conn, oid)
-                        if bundle and bundle["order"]["status"] == "needs_clarification":
-                            o = bundle["order"]
-                            cat_by_sku = {c["sku"]: c for c in db.get_catalog(conn)}
-                            for ln in bundle["lines"]:
-                                if ln["change_tag"] != "removed":
-                                    orders._reserve_or_release_stock(conn, ln["sku"], float(ln["qty"]))
-                            conn.execute("UPDATE orders SET status='confirmed', pending_question='', pending_context_json='{}', updated_at=? WHERE order_id=?", (db.now_iso(), oid))
-                            o["status"] = "confirmed"
-                            orders._post_ledger_and_credit(conn, o, float(o["grand_total"]))
+                        if rtype in ("out_of_stock_substitute", "quantity_sanity"):
+                            c_res = orders.resolve_pending_clarification(conn, oid, accepted=True)
+                            if c_res and c_res.get("order"):
+                                wa_disp = whatsapp_dispatch.send_realtime_whatsapp(
+                                    conn, c_res["order"]["phone"], c_res.get("question") or c_res.get("whatsapp_text") or "", order_id=oid
+                                )
+                        elif rtype == "packed_order_edit_blocked":
+                            e_ops = details.get("edit_ops") or []
+                            if e_ops:
+                                e_res = orders.apply_post_confirm_edit(
+                                    conn, oid, e_ops, raw_text=details.get("requested_edit") or "", owner_override=True
+                                )
+                                if e_res.get("ok") and e_res.get("order"):
+                                    wa_disp = whatsapp_dispatch.send_realtime_whatsapp(
+                                        conn, e_res["order"]["phone"], e_res.get("whatsapp_text") or "", order_id=oid
+                                    )
+                        else:
+                            bundle = orders.get_order_with_lines(conn, oid)
+                            if bundle and bundle["order"]["status"] == "needs_clarification":
+                                o = bundle["order"]
+                                cat_by_sku = {c["sku"]: c for c in db.get_catalog(conn)}
+                                active_lns = [ln for ln in bundle["lines"] if ln["change_tag"] != "removed"]
+                                for ln in active_lns:
+                                    sku_row = cat_by_sku.get(ln["sku"])
+                                    if sku_row:
+                                        conv = units.convert_to_sku_unit(ln["qty"], ln["unit"], sku_row)
+                                        orders._reserve_or_release_stock(conn, ln["sku"], conv["qty_in_base"])
+                                o["status"] = "confirmed"
+                                o["pending_question"] = ""
+                                o["pending_context_json"] = "{}"
+                                o["updated_at"] = db.now_iso()
+                                cust = db.get_customer(conn, o["phone"])
+                                o["whatsapp_text"] = orders.format_whatsapp_confirmation(o, bundle["lines"], cust)
+                                conn.execute(
+                                    """UPDATE orders SET status='confirmed', pending_question='', pending_context_json='{}',
+                                       whatsapp_text=?, updated_at=? WHERE order_id=?""",
+                                    (o["whatsapp_text"], o["updated_at"], oid),
+                                )
+                                orders._post_ledger_and_credit(conn, o, float(o["grand_total"]))
+                                memory.record_purchase_history(conn, o["phone"], active_lns)
+                                wa_disp = whatsapp_dispatch.send_realtime_whatsapp(conn, o["phone"], o["whatsapp_text"], order_id=oid)
                     elif act == "reject" and oid:
-                        orders.set_order_status(conn, oid, "cancelled")
+                        if rtype != "packed_order_edit_blocked":
+                            orders.set_order_status(conn, oid, "cancelled")
                     elif act == "correct_sku" and payload.get("corrected_sku"):
                         memory.apply_owner_correction(
                             conn,
@@ -259,7 +315,7 @@ class ShopHTTPHandler(http.server.BaseHTTPRequestHandler):
                         )
                     conn.execute("UPDATE risk_events SET status='resolved', owner_resolution=? WHERE id=?", (act, rid))
                     conn.commit()
-                return self._send(200, json.dumps({"state": exports.build_dashboard_state(conn)}, ensure_ascii=False))
+                return self._send(200, json.dumps({"whatsapp_dispatch": wa_disp, "state": exports.build_dashboard_state(conn)}, ensure_ascii=False))
             finally:
                 conn.close()
 

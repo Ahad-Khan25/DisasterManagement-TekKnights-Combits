@@ -14,14 +14,14 @@
     },
     {
       "phone": "+92-321-6600333",
-      "name": "Wholesale Grain & Dairy Provider",
+      "name": "Wholesale Grain & Dairy Supplier",
       "role": "provider",
       "whatsapp_status": "active"
     },
     {
       "phone": "+92-333-5500444",
-      "name": "Community Ration Donor",
-      "role": "donor",
+      "name": "Wholesale Kiryana Mart Buyer",
+      "role": "wholesaler",
       "whatsapp_status": "active"
     },
     {

@@ -165,6 +165,7 @@ def create_or_draft_order(conn, phone, extracted_items, raw_text="", payment_mod
     cat_by_sku = {c["sku"]: c for c in catalog_rows}
 
     draft_lines = []
+    est_lines = []
     issues = []
     requested_value_estimate = 0.0
 
@@ -199,6 +200,22 @@ def create_or_draft_order(conn, phone, extracted_items, raw_text="", payment_mod
         qty_base = u_conv["qty_in_base"]
         est_pr = pricing.price_line(sku_row, qty_base, is_sub_unit=u_conv["is_sub_unit"], sub_qty=u_conv["billing_qty"])
         requested_value_estimate += est_pr["line_total"]
+        est_lines.append({
+            "sku": sku_row["sku"],
+            "item_name": sku_row["name"],
+            "raw_item": raw_item,
+            "raw_qty_display": f"{q_norm:g} {u_norm or u_conv['billing_unit']}".strip(),
+            "qty": est_pr["billing_qty"],
+            "qty_in_base": qty_base,
+            "unit": est_pr["billing_unit"],
+            "base_unit_price": est_pr["base_unit_price"],
+            "unit_price_applied": est_pr["unit_price_applied"],
+            "discount_applied": est_pr["discount_applied"],
+            "line_total": est_pr["line_total"],
+            "resolved_by": m_res["resolved_by"],
+            "change_tag": "unchanged",
+            "prev_qty": None,
+        })
 
         # Check unit conflict on this line
         if u_conv["unit_conflict"]:
@@ -284,6 +301,11 @@ def create_or_draft_order(conn, phone, extracted_items, raw_text="", payment_mod
     # Credit eligibility check (uses max of confirmed in-stock total and requested credit value)
     cred = pricing.check_credit_eligibility(cust, max(grand_total, round(requested_value_estimate, 2)), pmode)
     if not cred["ok"]:
+        if not draft_lines and est_lines:
+            draft_lines = list(est_lines)
+            subtotal = round(sum(l["line_total"] + l["discount_applied"] for l in draft_lines), 2)
+            disc_total = round(sum(l["discount_applied"] for l in draft_lines), 2)
+            grand_total = round(sum(l["line_total"] for l in draft_lines), 2)
         issues.insert(0, {
             "idx": -1, "risk_type": cred["risk_type"], "severity": "high",
             "question": f"{cred['reason']} Awaiting owner approval.",

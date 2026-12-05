@@ -117,12 +117,12 @@ def health_check():
         "chain": [{k: v for k, v in t.items() if k != "base_url"} for t in cfg["chain"]],
     }
     try:
-        req = urllib.request.Request(f"{cfg['ollama_host']}/api/tags", headers={"User-Agent": "relief-planner/1.0"})
+        req = urllib.request.Request(f"{cfg['ollama_host']}/api/tags", headers={"User-Agent": "kiryana-desk/2.0"})
         with urllib.request.urlopen(req, timeout=2.0) as r:
             tags = json.loads(r.read())
             info["local_reachable"] = True
             info["installed_models"] = [m.get("name", "") for m in tags.get("models", [])]
-        req_ps = urllib.request.Request(f"{cfg['ollama_host']}/api/ps", headers={"User-Agent": "relief-planner/1.0"})
+        req_ps = urllib.request.Request(f"{cfg['ollama_host']}/api/ps", headers={"User-Agent": "kiryana-desk/2.0"})
         with urllib.request.urlopen(req_ps, timeout=2.0) as r2:
             ps = json.loads(r2.read())
             for m in ps.get("models", []):
@@ -141,7 +141,7 @@ def _http_post_json(url, body, headers, timeout_s, allow_cloud):
     req = urllib.request.Request(
         url,
         json.dumps(body).encode("utf-8"),
-        {"Content-Type": "application/json", "User-Agent": "relief-planner/1.0", **headers},
+        {"Content-Type": "application/json", "User-Agent": "kiryana-desk/2.0", **headers},
     )
     try:
         with urllib.request.urlopen(req, timeout=timeout_s) as resp:

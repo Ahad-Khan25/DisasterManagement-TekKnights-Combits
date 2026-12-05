@@ -6,7 +6,7 @@
 import csv, io, json
 from PIL import Image, ImageDraw, ImageFont
 from src.core import pdf_export
-from src.shop import db, orders, pricing, supabase_sync
+from src.shop import db, orders, pricing, supabase_sync, whatsapp_dispatch
 
 
 def _load_font(size, bold=False):
@@ -237,6 +237,7 @@ def build_dashboard_state(conn):
     for rr in conn.execute("SELECT * FROM risk_events WHERE status = 'open' ORDER BY id DESC").fetchall():
         d = dict(rr)
         d["customer_name"] = (cust_map.get(d["phone"]) or {}).get("name") or "New / Unknown Number"
+        d["summary"] = d.get("question_asked") or d.get("risk_type") or ""
         d["details"] = json.loads(d.get("details_json") or "{}")
         decisions.append(d)
 
@@ -251,6 +252,7 @@ def build_dashboard_state(conn):
     ledger = [dict(lr) for lr in conn.execute("SELECT * FROM ledger_entries ORDER BY id DESC LIMIT 100").fetchall()]
     corrections = [dict(cr) for cr in conn.execute("SELECT * FROM owner_corrections ORDER BY id DESC LIMIT 30").fetchall()]
     wa_dir = [dict(wr) for wr in conn.execute("SELECT * FROM whatsapp_directory ORDER BY role, name").fetchall()]
+    wa_outbox = [dict(ob) for ob in conn.execute("SELECT * FROM whatsapp_outbox ORDER BY id DESC LIMIT 40").fetchall()]
 
     return {
         "summary": get_daily_summary(conn),
@@ -263,6 +265,8 @@ def build_dashboard_state(conn):
         "catalog": cat,
         "customers": list(cust_map.values()),
         "whatsapp_directory": wa_dir,
+        "whatsapp_outbox": wa_outbox,
+        "whatsapp_gateway": whatsapp_dispatch.get_gateway_status(),
         "ledger": ledger,
         "corrections": corrections,
         "traces": traces,

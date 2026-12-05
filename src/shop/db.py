@@ -144,6 +144,21 @@ CREATE TABLE IF NOT EXISTS trace_logs (
   total_tokens INTEGER,
   latency_ms REAL NOT NULL DEFAULT 0
 );
+
+CREATE TABLE IF NOT EXISTS whatsapp_outbox (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  ts TEXT NOT NULL,
+  phone TEXT NOT NULL,
+  e164 TEXT NOT NULL,
+  role TEXT NOT NULL DEFAULT 'customer',
+  order_id TEXT DEFAULT '',
+  message TEXT NOT NULL,
+  transport TEXT NOT NULL,
+  delivery_status TEXT NOT NULL,
+  supabase_realtime_code INTEGER,
+  wa_web_url TEXT DEFAULT '',
+  detail TEXT DEFAULT ''
+);
 """
 
 

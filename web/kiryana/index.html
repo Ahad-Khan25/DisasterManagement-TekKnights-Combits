@@ -70,6 +70,22 @@
               <div id="owner-decisions"><p class="muted">No pending owner approvals or complaints right now.</p></div>
             </div>
 
+            <!-- Live Orders Master Table (Real-Time Synchronized) -->
+            <div class="card" id="owner-orders-card">
+              <div class="card-hd" style="margin-bottom:10px">
+                <h3>📋 Live Orders Master Table <small class="badge-live" id="owner-orders-cnt">0 Orders</small></h3>
+                <button type="button" class="b2-sm" id="btn-refresh-board">↻ Sync Now</button>
+              </div>
+              <div class="table-wrap">
+                <table id="owner-orders-table">
+                  <thead>
+                    <tr><th>Order</th><th>Customer</th><th>Items</th><th>Total</th><th>Status</th><th>Actions</th></tr>
+                  </thead>
+                  <tbody></tbody>
+                </table>
+              </div>
+            </div>
+
             <!-- 1-Tap Teach Bot + Stakeholder WhatsApp & Customer Credit Management -->
             <div class="two">
               <div class="card">
@@ -85,7 +101,7 @@
 
               <div class="card">
                 <h3>WhatsApp Gate &amp; Credit Controls</h3>
-                <p class="muted" style="margin-bottom:8px">Verify/register operators, owners, donors, providers &amp; customer credit limits.</p>
+                <p class="muted" style="margin-bottom:8px">Verify/register customers, operators, owners, wholesalers &amp; suppliers + credit limits.</p>
                 <div style="display:flex;gap:6px;flex-wrap:wrap;margin-bottom:8px">
                   <input id="dir-phone" placeholder="+92-3XX-XXXXXXX" style="flex:1.2">
                   <input id="dir-name" placeholder="Name" style="flex:1">
@@ -94,7 +110,7 @@
                     <option value="operator">operator</option>
                     <option value="owner">owner</option>
                     <option value="provider">provider</option>
-                    <option value="donor">donor</option>
+                    <option value="wholesaler">wholesaler</option>
                   </select>
                   <select id="dir-wa">
                     <option value="active">WhatsApp Active</option>
@@ -187,7 +203,7 @@
             <option value="operator">Role: operator</option>
             <option value="owner">Role: owner</option>
             <option value="provider">Role: provider</option>
-            <option value="donor">Role: donor</option>
+            <option value="wholesaler">Role: wholesaler</option>
           </select>
           <select id="active-pay" title="Payment Mode">
             <option value="">Pay: Auto</option>
@@ -286,6 +302,55 @@
             <h3 style="margin-top:16px">“chawal” ranked by customer history &amp; owner boosts</h3>
             <div id="pref-bars"></div>
           </div>
+        </div>
+
+        <!-- REAL-TIME OUTBOUND WHATSAPP MESSENGER (SUPABASE REALTIME + CLOUD CARRIER / WA DIRECT) -->
+        <div class="card" style="margin-top:16px" id="wa-realtime-card">
+          <div class="card-hd" style="margin-bottom:10px">
+            <h3>📲 Real-Time Outbound WhatsApp Messenger <small class="lang-tag" id="wa-gw-mode-badge">Supabase Realtime + Direct WhatsApp</small></h3>
+            <button type="button" class="b2-sm" id="btn-toggle-wa-cfg">⚙ Cloud API Keys (Optional)</button>
+          </div>
+          <p class="muted" style="margin-bottom:10px">Enter any valid WhatsApp mobile number (e.g. your own <code>03XX-XXXXXXX</code>) and click <b>Send Real WhatsApp</b>. Validates carrier &amp; WhatsApp account first, broadcasts live via <b>Supabase Realtime</b>, sends via Meta/Twilio/Edge Function if configured, and opens real WhatsApp directly to their phone.</p>
+          <div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:8px;align-items:center">
+            <input id="wa-send-phone" placeholder="Recipient WhatsApp (+92-3XX-XXXXXXX or 03XX...)" style="width:240px">
+            <select id="wa-send-role">
+              <option value="customer">To: customer</option>
+              <option value="operator">To: operator</option>
+              <option value="owner">To: owner</option>
+              <option value="provider">To: provider</option>
+              <option value="wholesaler">To: wholesaler</option>
+            </select>
+            <button type="button" class="b2-sm" id="btn-fill-wa-invoice">📄 Fill Latest Invoice Receipt</button>
+            <label style="display:inline-flex;align-items:center;gap:6px;font-size:13.5px;cursor:pointer">
+              <input type="checkbox" id="wa-open-direct" checked style="width:16px;height:16px">
+              Open Real WhatsApp App/Web on Send
+            </label>
+          </div>
+          <div style="display:flex;gap:8px;align-items:flex-start;flex-wrap:wrap">
+            <textarea id="wa-send-msg" rows="2" style="flex:1;min-width:260px" placeholder="Type real WhatsApp message or click 'Fill Latest Invoice Receipt'…"></textarea>
+            <button type="button" class="ok" id="btn-send-real-wa" style="padding:14px 20px;font-weight:700">📲 Send Real WhatsApp →</button>
+          </div>
+
+          <!-- Optional Cloud Carrier API Settings (Meta Cloud API / Twilio / Supabase Edge / Custom Webhook) -->
+          <div id="wa-cfg-panel" style="display:none;margin-top:12px;padding:12px;border:1px dashed var(--bd);border-radius:10px;background:var(--bg)">
+            <strong style="font-size:13.5px">Headless Server-to-Phone WhatsApp Cloud Gateway (Optional):</strong>
+            <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(210px,1fr));gap:8px;margin-top:8px">
+              <input id="cfg-meta-token" placeholder="Meta WHATSAPP_ACCESS_TOKEN">
+              <input id="cfg-meta-pid" placeholder="Meta WHATSAPP_PHONE_NUMBER_ID">
+              <input id="cfg-tw-sid" placeholder="Twilio ACCOUNT_SID">
+              <input id="cfg-tw-tok" placeholder="Twilio AUTH_TOKEN">
+              <input id="cfg-webhook-url" placeholder="GreenAPI / Ultramsg / Webhook URL">
+              <label style="display:flex;align-items:center;gap:6px;font-size:13px">
+                <input type="checkbox" id="cfg-sb-edge" style="width:16px;height:16px"> Use Supabase Edge Function (<code>send-whatsapp</code>)
+              </label>
+            </div>
+            <div style="margin-top:8px;display:flex;gap:8px;align-items:center">
+              <button type="button" class="ok" id="btn-save-wa-cfg">Save Gateway Config</button>
+              <span class="muted" id="wa-cfg-status-txt"></span>
+            </div>
+          </div>
+
+          <div id="wa-outbox-list" style="margin-top:10px;max-height:145px;overflow-y:auto;font-size:13px"></div>
         </div>
 
         <!-- STRUCTURED EXTRACTED JSON & REAL-TIME EDITABLE LIVE INVOICE / STOCK SYNC -->

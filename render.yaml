@@ -1,6 +1,6 @@
 services:
   - type: web
-    name: relief-operations-planner-tekknights
+    name: kiryana-order-operations-tekknights
     runtime: docker
     plan: free
     healthCheckPath: /api/health

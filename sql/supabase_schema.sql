@@ -118,6 +118,21 @@ CREATE TABLE IF NOT EXISTS risk_events (
   owner_resolution TEXT DEFAULT ''
 );
 
+CREATE TABLE IF NOT EXISTS whatsapp_outbox (
+  id SERIAL PRIMARY KEY,
+  ts TEXT NOT NULL,
+  phone TEXT NOT NULL,
+  e164 TEXT NOT NULL,
+  role TEXT NOT NULL DEFAULT 'customer',
+  order_id TEXT DEFAULT '',
+  message TEXT NOT NULL,
+  transport TEXT NOT NULL,
+  delivery_status TEXT NOT NULL,
+  supabase_realtime_code INTEGER,
+  wa_web_url TEXT DEFAULT '',
+  detail TEXT DEFAULT ''
+);
+
 -- Allow publishable/anon key sync for hackathon demo tables
 ALTER TABLE catalog DISABLE ROW LEVEL SECURITY;
 ALTER TABLE customers DISABLE ROW LEVEL SECURITY;
@@ -128,4 +143,5 @@ ALTER TABLE owner_corrections DISABLE ROW LEVEL SECURITY;
 ALTER TABLE ledger_entries DISABLE ROW LEVEL SECURITY;
 ALTER TABLE risk_events DISABLE ROW LEVEL SECURITY;
 ALTER TABLE whatsapp_directory DISABLE ROW LEVEL SECURITY;
+ALTER TABLE whatsapp_outbox DISABLE ROW LEVEL SECURITY;
 

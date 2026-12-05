@@ -54,7 +54,16 @@ const say = (html, cls = '') => {
   }
 };
 
-// View Routing: Direct top-of-viewport Owner Dashboard without downward scrolling
+// View Routing: Direct top-of-viewport Owner Dashboard without downward scrolling + live sync
+let boardPollTimer = null;
+
+async function syncStateNow() {
+  try {
+    const st = await apiGet('/api/shop/state');
+    renderAll(st);
+  } catch (e) {}
+}
+
 function switchView(viewName, hashTarget) {
   const ownerView = $('#owner-view');
   const opsView = $('#ops-view');
@@ -64,9 +73,19 @@ function switchView(viewName, hashTarget) {
     ownerView.classList.add('active');
     window.scrollTo({ top: 0, behavior: 'instant' });
     $$('#nav a').forEach(a => a.classList.toggle('on', a.dataset.view === 'board'));
+    syncStateNow();
+    if (!boardPollTimer) {
+      boardPollTimer = setInterval(() => {
+        if ($('#owner-view')?.classList.contains('active')) syncStateNow();
+      }, 3500);
+    }
   } else {
     ownerView.classList.remove('active');
     opsView.classList.add('active');
+    if (boardPollTimer) {
+      clearInterval(boardPollTimer);
+      boardPollTimer = null;
+    }
     if (hashTarget && hashTarget !== '#overview') {
       const el = $(hashTarget);
       if (el) el.scrollIntoView({ behavior: 'smooth' });
@@ -223,6 +242,7 @@ function renderAll(st) {
   renderInvoicePanel();
   renderPendingBanner();
   renderOwnerDashboard(st);
+  renderWhatsAppOutbox(st);
   renderTraces(st.traces || []);
 }
 
@@ -613,19 +633,21 @@ function renderOwnerDashboard(st) {
   if (!dq.length) {
     dqBox.innerHTML = '<p class="muted">All clear — 0 pending risk/credit/complaint items.</p>';
   } else {
-    dqBox.innerHTML = dq.map(d => `
+    dqBox.innerHTML = dq.map(d => {
+      const sumTxt = String(d.summary || d.question_asked || d.risk_type || '');
+      return `
       <div class="row">
         <span>
-          <strong>[${esc(d.risk_type.toUpperCase())}] ${esc(d.customer_name)} (${esc(d.phone)})</strong>
+          <strong>[${esc((d.risk_type || 'RISK').toUpperCase())}] ${esc(d.customer_name)} (${esc(d.phone)})</strong>
           ${d.order_id ? ` · <b>${esc(d.order_id)}</b>` : ''}<br>
-          <span style="color:var(--m);font-size:13.5px">${esc(d.summary)}</span>
+          <span style="color:var(--m);font-size:13.5px">${esc(sumTxt)}</span>
         </span>
         <span>
           <button type="button" class="ok dq-act" data-id="${d.id}" data-act="approve">Approve / Resolve</button>
           <button type="button" class="no dq-act" data-id="${d.id}" data-act="reject">Reject</button>
         </span>
-      </div>
-    `).join('');
+      </div>`;
+    }).join('');
 
     $$('.dq-act').forEach(btn => {
       btn.onclick = async () => {
@@ -633,6 +655,70 @@ function renderOwnerDashboard(st) {
         if (res.state) renderAll(res.state);
       };
     });
+  }
+
+  // Live Orders Master Table (shows all live orders + seeded historical orders clearly)
+  const masterOrders = [...(st.orders || [])];
+  (st.past_orders || []).forEach(po => {
+    if (!masterOrders.some(x => x.order_id === po.order_id)) masterOrders.push(po);
+  });
+  if ($('#owner-orders-cnt')) $('#owner-orders-cnt').textContent = `${masterOrders.length} Total (${(st.orders || []).length} Live)`;
+  const ordTbody = $('#owner-orders-table tbody');
+  if (ordTbody) {
+    if (!masterOrders.length) {
+      ordTbody.innerHTML = '<tr><td colspan="6" class="muted">No orders yet. Submit any order from Operations View to watch it appear here live.</td></tr>';
+    } else {
+      ordTbody.innerHTML = masterOrders.map(o => {
+        const activeLines = (o.lines || []).filter(l => l.change_tag !== 'removed');
+        const itemsTxt = activeLines.map(l => `${l.qty} ${l.unit} ${l.item_name}`).join(', ') || (o.pending_question ? 'Pending clarification' : '—');
+        const statuses = ['confirmed', 'needs_clarification', 'packed', 'delivered', 'cancelled'];
+        return `
+          <tr>
+            <td><b>${esc(o.order_id)}</b><br><small style="color:var(--m)">v${o.version || 1} · ${esc(o.payment_mode)}</small></td>
+            <td>${esc(o.customer_name || o.phone)}<br><small style="color:var(--m)">${esc(o.phone)}</small></td>
+            <td style="max-width:260px;font-size:13px">${esc(itemsTxt)}</td>
+            <td><b>Rs ${Math.round(Number(o.grand_total || 0)).toLocaleString()}</b></td>
+            <td>
+              <select class="ord-st-sel" data-oid="${esc(o.order_id)}" style="padding:4px 6px;font-size:12.5px">
+                ${statuses.map(s => `<option value="${s}" ${o.status === s ? 'selected' : ''}>${s}</option>`).join('')}
+              </select>
+            </td>
+            <td>
+              <div style="display:flex;gap:5px;flex-wrap:wrap">
+                <button type="button" class="step-btn kan-inspect" data-oid="${esc(o.order_id)}">Edit</button>
+                <button type="button" class="step-btn ord-pdf-btn" data-oid="${esc(o.order_id)}">PDF</button>
+                <button type="button" class="step-btn ok ord-wa-btn" data-oid="${esc(o.order_id)}" data-ph="${esc(o.phone)}" style="color:#fff">📲 WA</button>
+              </div>
+            </td>
+          </tr>
+        `;
+      }).join('');
+
+      $$('#owner-orders-table .kan-inspect').forEach(btn => {
+        btn.onclick = () => {
+          APP.selectedOrderId = btn.dataset.oid;
+          renderInvoicePanel();
+          switchView('overview', '#extracted-sync-panel');
+        };
+      });
+      $$('.ord-st-sel').forEach(sel => {
+        sel.onchange = async () => {
+          const res = await apiPost('/api/shop/order/status', { order_id: sel.dataset.oid, status: sel.value });
+          if (res.state) renderAll(res.state);
+        };
+      });
+      $$('.ord-pdf-btn').forEach(btn => {
+        btn.onclick = () => window.open(`/api/shop/export/invoice.pdf?order_id=${encodeURIComponent(btn.dataset.oid)}&lang=bilingual`, '_blank');
+      });
+      $$('.ord-wa-btn').forEach(btn => {
+        btn.onclick = async () => {
+          const oid = btn.dataset.oid;
+          const ordObj = masterOrders.find(x => x.order_id === oid);
+          const msg = ordObj?.whatsapp_text || `Order ${oid} status: ${ordObj?.status || 'confirmed'} · Total Rs ${ordObj?.grand_total || 0}`;
+          await sendRealWhatsAppNow(btn.dataset.ph, msg, oid, 'customer', true);
+        };
+      });
+    }
   }
 
   // Owner Corrections History
@@ -679,7 +765,8 @@ function renderOwnerDashboard(st) {
     ticks.push(`<div class="tick-item am"><span>▲</span> ${esc(a.name)}: ${a.stock_qty} ${esc(a.base_unit)} (${esc(a.severity)})</div>`);
   });
   dq.slice(0, 2).forEach(d => {
-    ticks.push(`<div class="tick-item red"><span>■</span> ${esc(d.risk_type)}: ${esc(d.summary.slice(0, 44))}</div>`);
+    const dSum = String(d.summary || d.question_asked || d.risk_type || '');
+    ticks.push(`<div class="tick-item red"><span>■</span> ${esc(d.risk_type)}: ${esc(dSum.slice(0, 44))}</div>`);
   });
   if (!ticks.length) {
     ticks.push('<div class="tick-item"><span>●</span> Shop ready — awaiting live WhatsApp orders</div>');
@@ -1021,6 +1108,117 @@ $('#btn-stock-csv').onclick = () => {
 const triggerLedger = () => window.open('/api/shop/export/ledger.csv', '_blank');
 $('#btn-ledger-csv').onclick = triggerLedger;
 $('#owner-export-ledger').onclick = triggerLedger;
+if ($('#btn-refresh-board')) $('#btn-refresh-board').onclick = syncStateNow;
+
+// Real-Time Outbound WhatsApp Messenger (Supabase Realtime Broadcast + Cloud Carrier / Direct WhatsApp)
+function renderWhatsAppOutbox(st) {
+  const gw = st.whatsapp_gateway || {};
+  const badge = $('#wa-gw-mode-badge');
+  if (badge) {
+    const modeMap = {
+      meta_cloud_api: '🟢 Meta Cloud API + Supabase Realtime',
+      twilio_whatsapp: '🟢 Twilio WhatsApp + Supabase Realtime',
+      custom_gateway: '🟢 Custom Gateway + Supabase Realtime',
+      supabase_edge_function: '🟢 Supabase Edge Fn + Realtime',
+      supabase_realtime_plus_wa_direct: gw.supabase_realtime_configured
+        ? '🟢 Supabase Realtime (Live) + Direct WhatsApp'
+        : 'Direct WhatsApp Mode'
+    };
+    badge.textContent = modeMap[gw.active_mode] || 'Supabase Realtime + Direct WhatsApp';
+  }
+
+  const outbox = st.whatsapp_outbox || [];
+  const box = $('#wa-outbox-list');
+  if (!box) return;
+  if (!outbox.length) {
+    box.innerHTML = '<span class="muted">No outbound WhatsApp dispatches yet. Send an order or click "📲 Send Real WhatsApp →" above.</span>';
+    return;
+  }
+  box.innerHTML = '<b>Live Outbound WhatsApp Stream (Supabase Realtime + Outbox):</b>' + outbox.slice(0, 8).map(o => `
+    <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;padding:5px 0;border-bottom:1px dashed var(--bd)">
+      <span>
+        <b style="color:var(--g)">[${esc(o.ts.slice(11, 19))}] → ${esc(o.phone)}</b>
+        <small>(${esc(o.transport)} · Supabase RT: ${o.supabase_realtime_code || 'local'})</small><br>
+        <span style="color:var(--m)">${esc(String(o.message || '').slice(0, 78))}…</span>
+      </span>
+      ${o.wa_web_url ? `<a href="${esc(o.wa_web_url)}" target="_blank" rel="noopener" class="b2-sm" style="text-decoration:none;padding:4px 9px;font-size:12px;white-space:nowrap">📲 Open in WhatsApp</a>` : ''}
+    </div>
+  `).join('');
+}
+
+async function sendRealWhatsAppNow(phone, message, orderId = '', role = 'customer', forceOpenDirect = null) {
+  const resp = await apiPost('/api/shop/whatsapp/send', {
+    phone,
+    message,
+    order_id: orderId,
+    role
+  });
+  const d = resp.dispatch || {};
+  if (resp.state) renderAll(resp.state);
+
+  if (!d.ok) {
+    say(`⛔ <b>Outbound WhatsApp Blocked [${esc(d.error_code)}]:</b> ${esc(d.reason)}`, 'err');
+    alert(`WhatsApp Gate Blocked: ${d.reason}`);
+    return;
+  }
+
+  const openDirect = forceOpenDirect !== null ? forceOpenDirect : Boolean($('#wa-open-direct')?.checked);
+  const rtTag = d.supabase_realtime_ok ? `Supabase Realtime HTTP ${d.supabase_realtime_code} ✓` : 'Local Outbox ✓';
+  const carrierTag = d.carrier_delivered ? 'Delivered via Cloud Carrier API ✓' : 'Opening Real WhatsApp Chat ✓';
+  say(`📲 <b>Real-Time WhatsApp Dispatched → ${esc(d.outbox_entry?.phone || phone)}</b><br><small>${esc(rtTag)} · ${esc(carrierTag)}</small>`);
+
+  if (openDirect && !d.carrier_delivered && d.wa_web_url) {
+    window.open(d.wa_web_url, '_blank', 'noopener');
+  }
+}
+
+if ($('#btn-fill-wa-invoice')) {
+  $('#btn-fill-wa-invoice').onclick = () => {
+    const ord = getSelectedOrder() || (APP.state?.past_orders || [])[0];
+    if (!ord) {
+      $('#wa-send-msg').value = 'Assalam o Alaikum! Your Kiryana Desk order is ready for confirmation.';
+      return;
+    }
+    if (ord.phone) $('#wa-send-phone').value = ord.phone;
+    $('#wa-send-msg').value = ord.whatsapp_text || `Kiryana Desk Order ${ord.order_id} (${ord.status}) — Total Rs ${ord.grand_total}`;
+  };
+}
+
+if ($('#btn-send-real-wa')) {
+  $('#btn-send-real-wa').onclick = async () => {
+    const ph = ($('#wa-send-phone').value || $('#active-phone').value || '').trim();
+    const role = $('#wa-send-role')?.value || 'customer';
+    let msg = ($('#wa-send-msg').value || '').trim();
+    if (!msg) {
+      const ord = getSelectedOrder();
+      msg = ord?.whatsapp_text || 'Assalam o Alaikum from Kiryana Desk! Your order update is ready.';
+      $('#wa-send-msg').value = msg;
+    }
+    await sendRealWhatsAppNow(ph, msg, APP.selectedOrderId || '', role, null);
+  };
+}
+
+if ($('#btn-toggle-wa-cfg')) {
+  $('#btn-toggle-wa-cfg').onclick = () => {
+    const p = $('#wa-cfg-panel');
+    if (p) p.style.display = p.style.display === 'none' ? 'block' : 'none';
+  };
+}
+
+if ($('#btn-save-wa-cfg')) {
+  $('#btn-save-wa-cfg').onclick = async () => {
+    const res = await apiPost('/api/shop/whatsapp/config', {
+      whatsapp_access_token: $('#cfg-meta-token').value.trim(),
+      whatsapp_phone_number_id: $('#cfg-meta-pid').value.trim(),
+      twilio_account_sid: $('#cfg-tw-sid').value.trim(),
+      twilio_auth_token: $('#cfg-tw-tok').value.trim(),
+      whatsapp_send_url: $('#cfg-webhook-url').value.trim(),
+      use_supabase_edge_fn: $('#cfg-sb-edge').checked
+    });
+    $('#wa-cfg-status-txt').textContent = `✓ Active mode: ${res.whatsapp_gateway?.active_mode}`;
+    syncStateNow();
+  };
+}
 
 // Boot Hydration from Backend Seed & Fixtures (Zero Hardcoded Catalog / Customer Literals!)
 async function initApp() {
@@ -1038,6 +1236,7 @@ async function initApp() {
   const firstCust = (st.customers || [])[0];
   const defaultPhone = firstCust?.phone || fx?.tariq_scenarios?.customer_phone || '';
   $('#active-phone').value = defaultPhone;
+  if ($('#wa-send-phone')) $('#wa-send-phone').value = defaultPhone;
   $('#active-role').value = 'customer';
 
   // Hydrate Intake Sample Text & Voice Presets Dynamically from Fixtures
