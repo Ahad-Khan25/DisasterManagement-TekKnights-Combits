@@ -508,9 +508,9 @@ def set_order_status(conn, order_id, new_status):
     return row
 
 
-def apply_post_confirm_edit(conn, order_id, edit_ops, raw_text=""):
+def apply_post_confirm_edit(conn, order_id, edit_ops, raw_text="", owner_override=False):
     """Apply surgical post-confirmation edits (`remove`, `set_qty`, `add`, `delivery_note`) on `order_id`:
-    - HARD GUARD (3 marks): If order status is `packed` or `delivered`, BLOCK silent edit and warn owner!
+    - HARD GUARD (3 marks): If order status is `packed` or `delivered` (and not `owner_override`), BLOCK silent edit and warn owner!
     - Otherwise update ONLY affected lines, recalculate invoice & bulk rules, adjust live stock & ledger delta,
       bump version (`v2`, `v3`...), and return highlighted diff!"""
     bundle = get_order_with_lines(conn, order_id)
@@ -518,7 +518,7 @@ def apply_post_confirm_edit(conn, order_id, edit_ops, raw_text=""):
         return {"ok": False, "error": f"Order {order_id} not found."}
 
     o = bundle["order"]
-    if o["status"] in ("packed", "delivered"):
+    if o["status"] in ("packed", "delivered") and not owner_override:
         warn_msg = (
             f"BLOCKED: Customer requested edit ('{raw_text}') on Order #{order_id}, "
             f"which is already {o['status'].upper()}. Silent edit prevented; owner intervention required."
@@ -693,18 +693,18 @@ def adjust_order_line_realtime(conn, order_id, sku, delta_qty=None, exact_qty=No
     existing = next((l for l in bundle["lines"] if l["sku"] == s_up and l["change_tag"] != "removed"), None)
 
     if remove:
-        return apply_post_confirm_edit(conn, order_id, [{"action": "remove", "item": s_up}], raw_text=f"Remove {s_up}")
+        return apply_post_confirm_edit(conn, order_id, [{"action": "remove", "item": s_up}], raw_text=f"Remove {s_up}", owner_override=owner_override)
 
     if exact_qty is not None:
         if float(exact_qty) <= 0:
-            return apply_post_confirm_edit(conn, order_id, [{"action": "remove", "item": s_up}], raw_text=f"Remove {s_up}")
-        return apply_post_confirm_edit(conn, order_id, [{"action": "set_qty", "item": s_up, "quantity": float(exact_qty)}], raw_text=f"Set {s_up} to {exact_qty}")
+            return apply_post_confirm_edit(conn, order_id, [{"action": "remove", "item": s_up}], raw_text=f"Remove {s_up}", owner_override=owner_override)
+        return apply_post_confirm_edit(conn, order_id, [{"action": "set_qty", "item": s_up, "quantity": float(exact_qty)}], raw_text=f"Set {s_up} to {exact_qty}", owner_override=owner_override)
 
     if delta_qty is not None:
         cur_q = float(existing["qty"]) if existing else 0.0
         next_q = round(cur_q + float(delta_qty), 4)
         if next_q <= 0:
-            return apply_post_confirm_edit(conn, order_id, [{"action": "remove", "item": s_up}], raw_text=f"Remove {s_up}")
-        return apply_post_confirm_edit(conn, order_id, [{"action": "set_qty", "item": s_up, "quantity": next_q}], raw_text=f"Adjust {s_up} to {next_q}")
+            return apply_post_confirm_edit(conn, order_id, [{"action": "remove", "item": s_up}], raw_text=f"Remove {s_up}", owner_override=owner_override)
+        return apply_post_confirm_edit(conn, order_id, [{"action": "set_qty", "item": s_up, "quantity": next_q}], raw_text=f"Adjust {s_up} to {next_q}", owner_override=owner_override)
 
     return {"ok": False, "error": "No edit parameters supplied."}

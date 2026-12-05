@@ -1,0 +1,411 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>Kiryana Desk · Order Operations</title>
+  <link rel="stylesheet" href="css/style.css">
+</head>
+<body>
+  <aside class="side" id="side">
+    <div class="brand"><i class="drop"></i>Kiryana Desk</div>
+    <small>OPERATIONS</small>
+    <div id="i18n-switcher" style="margin-bottom:4px"></div>
+    <nav id="nav">
+      <a href="#overview" class="on" data-view="overview">▦ Overview</a>
+      <a href="#extract" data-view="overview">⌘ Multi-Input Intake</a>
+      <a href="#chat" data-view="overview">✉ Customer Chat</a>
+      <a href="#memory" data-view="overview">☰ Past Orders &amp; Memory</a>
+      <a href="#stock" data-view="overview">▣ Stock &amp; Pricing</a>
+      <a href="#risk" data-view="overview">⚠ Risk Guards</a>
+      <a href="#board" data-view="board" class="nav-board">▤ Owner Dashboard</a>
+      <a href="#outputs" data-view="overview">⇩ Outputs</a>
+      <a href="#trace" data-view="overview">≡ Trace</a>
+    </nav>
+    <div class="mini">
+      <p>● <span id="sku-live">0</span> SKUs live</p>
+      <p>● <span id="await-cnt">0</span> awaiting owner</p>
+      <p class="am" id="low-alert">● 0 low/out-stock alerts</p>
+      <p style="font-size:12px;opacity:.8" id="sync-status-lbl">● SQLite WAL + Cloud Sync</p>
+      <div class="side-tools">
+        <label title="Upload catalog/customer/stakeholder seed (.json, .csv, .txt, .pdf, .docx)">
+          <input type="file" id="seed-file-in" accept=".json,.csv,.tsv,.txt,.pdf,.docx" hidden>📤 Seed
+        </label>
+        <button type="button" id="btn-reset-seed" title="Reset database to default seed directory">↻ Reset</button>
+      </div>
+    </div>
+    <div class="who"><b>TK</b><span>TekKnights<br><em>Shop Core</em></span></div>
+  </aside>
+  <button class="burger" aria-label="Toggle Menu" onclick="document.getElementById('side').classList.toggle('open')">☰ Menu</button>
+
+  <main>
+    <!-- DEDICATED OWNER DASHBOARD VIEW (Top-of-viewport landing layout, zero scroll required) -->
+    <div id="owner-view" class="view-panel">
+      <section id="board" class="owner-hero">
+        <div class="owner-top">
+          <div>
+            <span class="pill">Live Operations Control · Owner View</span>
+            <h1 data-i18n="owner_board">Owner Dashboard</h1>
+            <p class="owner-sub">Direct real-time queue, pending credit approvals, customer complaints, 1-tap bot training, and instant ledger exports.</p>
+          </div>
+          <div class="owner-actions">
+            <button class="b2-dark" id="back-to-ops">← Back to Operations</button>
+            <button class="b1" id="owner-export-ledger">⇩ Export Daily Ledger</button>
+          </div>
+        </div>
+
+        <div class="owner-grid">
+          <div class="owner-main-col">
+            <!-- 4-Column Live Kanban -->
+            <div class="kan" id="owner-kanban">
+              <div><h4>New / Confirmed <i id="kan-cnt-new">0</i></h4><div id="kan-col-new"></div></div>
+              <div><h4>Needs clarification <i id="kan-cnt-clar">0</i></h4><div id="kan-col-clar"></div></div>
+              <div><h4>Packed <i id="kan-cnt-pack">0</i></h4><div id="kan-col-pack"></div></div>
+              <div><h4>Delivered <i id="kan-cnt-deliv">0</i></h4><div id="kan-col-deliv"></div></div>
+            </div>
+
+            <!-- Action Required Queue -->
+            <div class="card dq">
+              <h3><span data-i18n="needs_decision">Needs your decision</span> <small class="badge-live" id="dq-badge">0 Open</small></h3>
+              <div id="owner-decisions"><p class="muted">No pending owner approvals or complaints right now.</p></div>
+            </div>
+
+            <!-- 1-Tap Teach Bot + Stakeholder WhatsApp & Customer Credit Management -->
+            <div class="two">
+              <div class="card">
+                <h3 data-i18n="teach_bot">1-Tap Teach Bot (SKU Correction)</h3>
+                <p class="muted" style="margin-bottom:10px">Bind an ambiguous Urdu/English phrase to a target SKU across future orders.</p>
+                <div style="display:flex;flex-direction:column;gap:8px">
+                  <input id="corr-phrase" placeholder="Raw phrase (e.g. chawal, doodh)">
+                  <select id="corr-sku"></select>
+                  <button type="button" id="btn-teach-sku" class="ok">Save Owner Correction</button>
+                </div>
+                <div id="corr-history" class="muted" style="margin-top:8px;font-size:12.5px"></div>
+              </div>
+
+              <div class="card">
+                <h3>WhatsApp Gate &amp; Credit Controls</h3>
+                <p class="muted" style="margin-bottom:8px">Verify/register operators, owners, donors, providers &amp; customer credit limits.</p>
+                <div style="display:flex;gap:6px;flex-wrap:wrap;margin-bottom:8px">
+                  <input id="dir-phone" placeholder="+92-3XX-XXXXXXX" style="flex:1.2">
+                  <input id="dir-name" placeholder="Name" style="flex:1">
+                  <select id="dir-role">
+                    <option value="customer">customer</option>
+                    <option value="operator">operator</option>
+                    <option value="owner">owner</option>
+                    <option value="provider">provider</option>
+                    <option value="donor">donor</option>
+                  </select>
+                  <select id="dir-wa">
+                    <option value="active">WhatsApp Active</option>
+                    <option value="no_whatsapp">No WhatsApp</option>
+                  </select>
+                  <button type="button" id="btn-save-dir" class="ok">Save</button>
+                </div>
+                <div id="cust-credit-editor" style="max-height:130px;overflow-y:auto;font-size:13px"></div>
+              </div>
+            </div>
+          </div>
+
+          <!-- Animated Right-Side Panel for Owner Dashboard -->
+          <aside class="owner-side-widget card">
+            <div class="pulse-header">
+              <span class="live-dot"></span>
+              <strong>Live Shop Pulse</strong>
+              <span class="pulse-tag">AI Guard Active</span>
+            </div>
+            <div class="radar-box">
+              <div class="radar-ring r-a"></div>
+              <div class="radar-ring r-b"></div>
+              <div class="radar-sweep"></div>
+              <div class="radar-core">
+                <b id="owner-rev">Rs 0</b>
+                <span>Today's Sales</span>
+              </div>
+              <span class="float-pill fp1" id="fp-conf">✓ Live AI Ready</span>
+              <span class="float-pill fp2" id="fp-flags">⚡ 0 Flags Open</span>
+            </div>
+            <div class="ticker-wrap">
+              <div class="ticker-track" id="owner-ticker">
+                <div class="tick-item"><span>●</span> Live SQLite WAL + Cloud Ledger ready</div>
+              </div>
+            </div>
+            <div style="font-size:12.5px;opacity:.9;line-height:1.5" id="wa-dir-summary"></div>
+          </aside>
+        </div>
+      </section>
+    </div>
+
+    <!-- MAIN OPERATIONS VIEW -->
+    <div id="ops-view" class="view-panel active">
+      <section id="overview" class="hero">
+        <div class="ht">
+          <span class="pill">HackSphere R2 · Student Brief 2026</span>
+          <h1>Operations Overview</h1>
+          <p>Messy WhatsApp orders in — text, voice notes, handwritten lists. Verified invoices out. Money math in code, language in models.</p>
+          <div class="btns">
+            <a class="b1" href="#chat">Try the chat</a>
+            <button type="button" class="b2" id="open-owner-hero">Owner Dashboard →</button>
+          </div>
+        </div>
+        <div class="stage">
+          <div class="scene">
+            <div class="cube">
+              <s>Smart AI</s>
+              <s>Verified</s>
+              <s>Fast Bill</s>
+              <s>Live Stock</s>
+              <s>Khata Sync</s>
+              <s>Auto Guard</s>
+            </div>
+            <div class="ring r1"></div>
+            <div class="ring r2"></div>
+            <span class="chip c1">Voice → JSON</span>
+            <span class="chip c2">Smart Substitute</span>
+            <span class="chip c3">Owner approve</span>
+          </div>
+        </div>
+        <div class="kpis">
+          <div class="card"><span data-i18n="active_orders">Orders today</span><b id="kpi-orders">0</b><em id="kpi-orders-sub">live workflow</em></div>
+          <div class="card"><span data-i18n="gross_sales">Rs sales</span><b id="kpi-sales">Rs 0</b><em id="kpi-sales-sub">credit ledger synced</em></div>
+          <div class="card">Extraction conf. %<b id="kpi-conf">95%</b><em id="kpi-conf-sub">mixed Urdu/English</em></div>
+          <div class="card">Risk flags<b id="kpi-flags">0</b><em>caught before billing</em></div>
+        </div>
+      </section>
+
+      <!-- MULTI-MODAL INTAKE SECTION WITH WHATSAPP GATE & EXPLICIT SUBMIT BUTTONS -->
+      <section id="extract" class="rv in">
+        <h2>Multi-Input Order Intake &amp; Pipeline <small>WhatsApp Gate → STT / OCR → Language Detection → Structured JSON</small></h2>
+
+        <!-- Strict WhatsApp Sender Gate Bar -->
+        <div class="wa-bar">
+          <strong style="font-size:14px">📱 Active WhatsApp Sender:</strong>
+          <select id="stakeholder-pick" title="Quick pick seeded customer or stakeholder" style="max-width:230px"></select>
+          <input id="active-phone" placeholder="+92-3XX-XXXXXXX" style="width:165px">
+          <select id="active-role" title="Stakeholder Role">
+            <option value="customer">Role: customer</option>
+            <option value="operator">Role: operator</option>
+            <option value="owner">Role: owner</option>
+            <option value="provider">Role: provider</option>
+            <option value="donor">Role: donor</option>
+          </select>
+          <select id="active-pay" title="Payment Mode">
+            <option value="">Pay: Auto</option>
+            <option value="credit">Pay: Credit (Khata)</option>
+            <option value="cash">Pay: Cash</option>
+          </select>
+          <span id="wa-live-badge" class="wa-badge wa-ok">✓ Checking WhatsApp…</span>
+        </div>
+
+        <div class="three">
+          <!-- 1. Text Order Card with Submit Button -->
+          <div class="card intake-card">
+            <div class="card-hd">
+              <h3>💬 Text Order</h3>
+              <span class="lang-tag">Roman Urdu · EN · اردو</span>
+            </div>
+            <textarea id="txt-intake" rows="3" placeholder="e.g. 2 kg chawal, dedh dozen anday, aur wohi doodh jo pichli baar liya tha."></textarea>
+            <div class="intake-foot">
+              <span class="muted">Code-switched parser</span>
+              <button type="button" class="btn-submit" id="btn-submit-text">Submit Text →</button>
+            </div>
+          </div>
+
+          <!-- 2. Voice Note Card with Live Mic Record / Audio Upload / Sample + Submit Button -->
+          <div class="card intake-card">
+            <div class="card-hd">
+              <h3>🎙 Voice Note</h3>
+              <span class="lang-tag" id="voice-lang-badge">Whisper STT</span>
+            </div>
+            <div class="voice-box">
+              <div class="wave" id="voice-wave"><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i></div>
+              <select id="voice-preset" class="mini-sel" aria-label="Voice sample"></select>
+            </div>
+            <div class="intake-foot">
+              <div style="display:flex;gap:6px;flex-wrap:wrap">
+                <button type="button" class="btn-mic" id="btn-mic-rec">🎤 Record</button>
+                <label class="file-lbl"><input type="file" id="voice-file" accept="audio/*" hidden>📎 Audio</label>
+              </div>
+              <button type="button" class="btn-submit" id="btn-submit-voice">Submit Voice →</button>
+            </div>
+          </div>
+
+          <!-- 3. Handwritten List Photo Card with Upload + Submit Button -->
+          <div class="card intake-card">
+            <div class="card-hd">
+              <h3>📷 Handwritten List Photo</h3>
+              <span class="lang-tag" id="ocr-engine-badge">Local RapidOCR</span>
+            </div>
+            <div class="ocr-preview" id="ocr-preview">
+              <p class="note" id="ocr-note-text">2 kg chawal<br>dedh dozen anday<br>wohi doodh (pichli baar)</p>
+            </div>
+            <div class="intake-foot">
+              <label class="file-lbl"><input type="file" id="photo-file" accept="image/*,.pdf,.docx,.csv,.txt" hidden>🖼 Photo / Doc</label>
+              <button type="button" class="btn-submit" id="btn-submit-photo">Submit Photo →</button>
+            </div>
+          </div>
+        </div>
+
+        <!-- Pipeline Visualizer Bar -->
+        <div class="pipeline-bar card">
+          <div class="pipe-step" id="ps-1"><b>1. Gate + STT / OCR</b><span id="ps-1-val">Ready</span></div>
+          <div class="pipe-arr">→</div>
+          <div class="pipe-step" id="ps-2"><b>2. Language Detection</b><span id="ps-2-val">ur · roman_ur · en</span></div>
+          <div class="pipe-arr">→</div>
+          <div class="pipe-step" id="ps-3"><b>3. Structured JSON</b><span id="ps-3-val">item · qty · unit · brand · conf</span></div>
+          <div class="pipe-arr">→</div>
+          <div class="pipe-step" id="ps-4"><b>4. Live Invoice &amp; Stock</b><span id="ps-4-val">Deterministic Python Math</span></div>
+        </div>
+      </section>
+
+      <!-- CUSTOMER CHAT & EXPANDABLE PAST ORDERS MEMORY SECTION -->
+      <section id="chat" class="rv in">
+        <h2>Customer Chat &amp; Past Order Memory <small>one question at a time · click any past order to expand &amp; repeat</small></h2>
+        <div class="two">
+          <div class="card phone">
+            <div class="ph">
+              <span id="chat-header-title">Select Customer</span>
+              <small id="chat-header-wa" style="font-size:12px;opacity:.9"></small>
+            </div>
+            <div class="msgs" id="msgs"></div>
+            <div class="inp">
+              <input id="in" placeholder="Type message, edit ('Make the rice 5 kg'), or reply Yes/No…" autocomplete="off">
+              <button id="send" data-i18n="send_btn">Send</button>
+            </div>
+            <div class="qk" id="quick-chips"></div>
+          </div>
+
+          <div class="card" id="memory">
+            <div class="card-hd">
+              <h3>Past Orders Memory</h3>
+              <span class="lang-tag">Click record to repeat</span>
+            </div>
+            <p class="muted" style="margin-bottom:10px">Select any historical or confirmed order below to inspect line items and repeat the order directly into the live system.</p>
+            <div class="past-orders-list" id="past-orders-list"></div>
+
+            <h3 style="margin-top:16px">“chawal” ranked by customer history &amp; owner boosts</h3>
+            <div id="pref-bars"></div>
+          </div>
+        </div>
+
+        <!-- STRUCTURED EXTRACTED JSON & REAL-TIME EDITABLE LIVE INVOICE / STOCK SYNC -->
+        <div class="two" style="margin-top:16px" id="extracted-sync-panel">
+          <div class="card">
+            <h3>{ } Structured Extraction JSON</h3>
+            <pre id="json"></pre>
+            <div class="units">
+              <span>dedh = 1.5</span><span>sawa = 1.25</span><span>dhai = 2.5</span>
+              <span>paao = 250 g</span><span>aadha = 0.5</span><span>darjan = 12</span>
+            </div>
+          </div>
+          <div class="card">
+            <div class="card-hd" style="margin-bottom:8px">
+              <h3>Live Invoice &amp; Stock Sync</h3>
+              <div style="display:flex;gap:6px;align-items:center;flex-wrap:wrap">
+                <select id="active-order-select" style="padding:5px 8px;font-size:13px"></select>
+                <button type="button" class="step-btn" id="btn-mark-packed" title="Lock order as Packed">Pack</button>
+                <button type="button" class="step-btn" id="btn-mark-delivered" title="Mark order Delivered">Deliver</button>
+              </div>
+            </div>
+            <div class="table-wrap">
+              <table id="inv">
+                <thead><tr><th>Item</th><th>Qty (Real-Time Edit)</th><th>Rate</th><th>Rs</th><th></th></tr></thead>
+                <tbody></tbody>
+              </table>
+            </div>
+            <div class="add-line-bar">
+              <select id="add-line-sku" style="flex:1;padding:6px 8px;font-size:13.5px"></select>
+              <input id="add-line-qty" type="number" step="0.25" min="0.25" value="1" class="num-in">
+              <button type="button" class="b2-sm" id="btn-add-line">+ Add Item</button>
+            </div>
+            <p class="tot">
+              <small id="disc-lbl" style="color:var(--g);margin-right:10px;font-size:13.5px"></small>
+              Total <b id="tot">Rs 0</b>
+            </p>
+            <p class="muted" id="credit-ver-line">Credit: — · Version <b id="ver">—</b> · Status: <b id="ord-status-lbl">—</b></p>
+          </div>
+        </div>
+      </section>
+
+      <!-- LIVE STOCK & PRICING (REAL-TIME EDITABLE) -->
+      <section id="stock" class="rv in">
+        <h2><span data-i18n="live_catalog">Live Stock &amp; Pricing</span> <small>auto-deducted on confirmation · inline real-time price &amp; stock editor</small></h2>
+        <div class="card table-wrap">
+          <table id="st">
+            <thead><tr><th>SKU</th><th>Item</th><th>Price (Rs)</th><th>Bulk Tier</th><th>Live Stock</th><th>Status</th><th>Action</th></tr></thead>
+            <tbody></tbody>
+          </table>
+        </div>
+        <div class="sub card" id="sub-banner" style="display:none">
+          <div id="sub-banner-text"></div>
+          <span>
+            <button type="button" class="ok" id="sub-yes">Yes / Accept</button>
+            <button type="button" class="no" id="sub-no">No / Cancel</button>
+          </span>
+        </div>
+      </section>
+
+      <!-- RISK GUARDS -->
+      <section id="risk" class="rv in">
+        <h2>Risk &amp; Anomaly Guards <small>click any card to test guard live</small></h2>
+        <div class="grid5" id="risk-cards-grid">
+          <div class="card g" data-risk-idx="0"><b>Quantity sanity</b>500 kg → did you mean 5 kg?</div>
+          <div class="card g" data-risk-idx="4"><b>Unit conflict</b>“2 anday” vs “2 dozen”</div>
+          <div class="card g" data-risk-idx="1"><b>Duplicate</b>Same order inside 2 min</div>
+          <div class="card g" data-risk-idx="2"><b>New-number credit</b>Rs 18,000 → owner approval</div>
+          <div class="card g" data-risk-idx="3"><b>Complaint</b>Routed to owner</div>
+        </div>
+      </section>
+
+      <!-- OUTPUTS SECTION (PDF EN/UR, WHATSAPP, LIVE STOCK, LEDGER EXPORT) -->
+      <section id="outputs" class="rv in">
+        <h2>Verified Outputs <small>instant generation &amp; backend-audited export</small></h2>
+        <div class="grid4">
+          <div class="card out-card">
+            <b>📄 Downloadable PDF Invoice</b>
+            <em>Bilingual English / اردو %PDF-1.4 receipt</em>
+            <div class="out-btns">
+              <button type="button" class="ok" id="dl-pdf-en">PDF (English)</button>
+              <button type="button" class="b2-sm" id="dl-pdf-ur">PDF (اردو)</button>
+            </div>
+          </div>
+          <div class="card out-card">
+            <b>💬 WhatsApp Confirmation</b>
+            <em>Formatted customer receipt &amp; summary</em>
+            <div class="out-btns">
+              <button type="button" class="ok" id="btn-wa-copy">Copy &amp; Download</button>
+            </div>
+          </div>
+          <div class="card out-card">
+            <b>📦 Live Stock Update</b>
+            <em>Real-time inventory snapshot</em>
+            <div class="out-btns">
+              <button type="button" class="ok" id="btn-stock-csv">Export Stock CSV</button>
+            </div>
+          </div>
+          <div class="card out-card">
+            <b>📒 Daily Sales &amp; Credit Ledger</b>
+            <em>Audited khata &amp; cash flow export</em>
+            <div class="out-btns">
+              <button type="button" class="ok" id="btn-ledger-csv">Export Ledger CSV</button>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- TRACE LOG -->
+      <section id="trace" class="rv in">
+        <h2><span data-i18n="trace_view">Pipeline Trace</span> <small>WhatsApp gate · STT/OCR · language · JSON · flags · real provider tokens &amp; ms</small></h2>
+        <div class="card"><pre id="log">Loading live backend trace logs…</pre></div>
+      </section>
+    </div>
+
+    <footer>© HackSphere 2026 · Team TekKnights</footer>
+  </main>
+
+  <div id="print-area" class="print-only"></div>
+
+  <script src="/i18n.js"></script>
+  <script src="js/app.js"></script>
+</body>
+</html>

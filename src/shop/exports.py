@@ -205,7 +205,7 @@ def build_dashboard_state(conn):
 
     cust_map = {r["phone"]: dict(r) for r in conn.execute("SELECT * FROM customers ORDER BY name").fetchall()}
 
-    ord_rows = conn.execute("SELECT * FROM orders WHERE msg_hash NOT LIKE 'seed-%' ORDER BY updated_at DESC").fetchall()
+    ord_rows = conn.execute("SELECT * FROM orders WHERE msg_hash NOT LIKE 'seed-%' ORDER BY updated_at DESC, rowid DESC").fetchall()
     all_orders = []
     board = {"new": [], "needs_clarification": [], "confirmed": [], "packed": [], "delivered": []}
     for r in ord_rows:
@@ -217,6 +217,21 @@ def build_dashboard_state(conn):
         all_orders.append(od)
         if od["status"] in board:
             board[od["status"]].append(od)
+
+    hist_rows = conn.execute(
+        "SELECT * FROM orders WHERE status IN ('confirmed', 'packed', 'delivered') ORDER BY updated_at DESC, rowid DESC LIMIT 20"
+    ).fetchall()
+    past_orders = []
+    for hr in hist_rows:
+        hd = dict(hr)
+        hd["customer_name"] = (cust_map.get(hd["phone"]) or {}).get("name") or hd["phone"]
+        hd["lines"] = [
+            dict(lr) for lr in conn.execute("SELECT * FROM order_lines WHERE order_id = ? AND change_tag != 'removed' ORDER BY line_id", (hd["order_id"],)).fetchall()
+        ]
+        if hd["lines"]:
+            past_orders.append(hd)
+
+    prefs = [dict(pr) for pr in conn.execute("SELECT * FROM customer_preferences ORDER BY order_count DESC").fetchall()]
 
     decisions = []
     for rr in conn.execute("SELECT * FROM risk_events WHERE status = 'open' ORDER BY id DESC").fetchall():
@@ -241,6 +256,8 @@ def build_dashboard_state(conn):
         "summary": get_daily_summary(conn),
         "board": board,
         "orders": all_orders,
+        "past_orders": past_orders,
+        "customer_preferences": prefs,
         "low_stock_alerts": low_stock,
         "decision_queue": decisions,
         "catalog": cat,

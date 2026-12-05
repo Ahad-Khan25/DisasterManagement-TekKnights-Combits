@@ -5,10 +5,13 @@ from src.relief import report
 from src.shop import db, exports, memory, orders, pipeline, supabase_sync, whatsapp_validator
 
 STATIC_FILES = {
-    "/": ("web/shop.html", "text/html; charset=utf-8"),
-    "/shop.html": ("web/shop.html", "text/html; charset=utf-8"),
-    "/index.html": ("web/index.html", "text/html; charset=utf-8"),
-    "/home.html": ("web/shop.html", "text/html; charset=utf-8"),
+    "/": ("web/kiryana/index.html", "text/html; charset=utf-8"),
+    "/index.html": ("web/kiryana/index.html", "text/html; charset=utf-8"),
+    "/shop.html": ("web/kiryana/index.html", "text/html; charset=utf-8"),
+    "/home.html": ("web/kiryana/index.html", "text/html; charset=utf-8"),
+    "/css/style.css": ("web/kiryana/css/style.css", "text/css; charset=utf-8"),
+    "/js/app.js": ("web/kiryana/js/app.js", "application/javascript; charset=utf-8"),
+    "/legacy-shop.html": ("web/shop.html", "text/html; charset=utf-8"),
     "/relief.html": ("web/home.html", "text/html; charset=utf-8"),
     "/styles.css": ("web/styles.css", "text/css; charset=utf-8"),
     "/dashboard.css": ("web/dashboard.css", "text/css; charset=utf-8"),
@@ -17,6 +20,8 @@ STATIC_FILES = {
     "/shop.js": ("web/shop.js", "application/javascript; charset=utf-8"),
     "/file-parser.js": ("web/file-parser.js", "application/javascript; charset=utf-8"),
     "/i18n.js": ("web/i18n.js", "application/javascript; charset=utf-8"),
+    "/fixture/sample_handwritten_list.png": ("data/fixtures/sample_handwritten_list.png", "image/png"),
+    "/fixture/sample_voice_order.wav": ("data/fixtures/sample_voice_order.wav", "audio/wav"),
 }
 
 
@@ -172,6 +177,13 @@ class ShopHTTPHandler(http.server.BaseHTTPRequestHandler):
                 txt = payload.get("text")
                 fname = payload.get("filename")
                 fbytes = base64.b64decode(payload["data_b64"]) if payload.get("data_b64") else None
+                fix_media = os.path.basename(payload.get("fixture_media") or "")
+                if fix_media and not fbytes:
+                    fp = os.path.join("data/fixtures", fix_media)
+                    if os.path.exists(fp):
+                        fname = fix_media
+                        with open(fp, "rb") as mf:
+                            fbytes = mf.read()
                 pmode = payload.get("payment_mode")
                 res = pipeline.process_message(
                     conn, phone, text=txt, filename=fname, file_bytes=fbytes, payment_mode=pmode, sender_role=role

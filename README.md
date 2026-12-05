@@ -21,6 +21,9 @@ python server.py
 ## System Architecture (2-Minute Team Q&A Guide)
 
 ```
+[Strict Stage-0 WhatsApp Gate: E.164 PK Carrier Check + Active WhatsApp Account Check (customer/operator/owner/provider/donor)]
+                                                                             │
+                                                                             ▼
 [Voice Note .wav/.webm] ──► faster-whisper (local int8) / whisper-v3-turbo ─┐
 [Handwritten Photo .png] ─► Local RapidOCR ONNX (<0.3GB VRAM) / Ollama VLM ─┼─► Pure-Code Lang Detect (ur / roman_ur / en / mixed)
 [Text / CSV / PDF / DOCX] ► extract_io.py ──────────────────────────────────┘
