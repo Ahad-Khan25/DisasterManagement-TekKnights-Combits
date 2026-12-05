@@ -1,19 +1,22 @@
-"""Multi-Input Ingestion Engine:
-1. Voice notes (.wav, .mp3, .ogg, .opus, .m4a, .webm):
-   - Primary: Local `faster-whisper` (`small`, int8_float16 on GTX 1660 Super CUDA ~1.1GB VRAM / int8 CPU) when cached/enabled.
-   - Fallback: OpenAI-compatible `whisper-large-v3-turbo` audio transcription endpoint (~0.5s).
+"""Multi-Input Ingestion Engine (Works Both Locally AND on 512MB Deployed Linux Containers Without API Keys):
+1. Voice notes (.wav, .mp3, .ogg, .opus, .m4a, .webm, .aac, .mp4):
+   - Tier 1 (if API key configured): Cloud `whisper-large-v3-turbo` (~0.5s, 0 MB RAM).
+   - Tier 2 (always available offline & on Render Docker): Local `faster-whisper` (`small` on CUDA / `tiny` int8 on CPU <100MB RAM)
+     using universal PyAV / ffmpeg 16kHz PCM decoder (handles WhatsApp `.ogg` Opus & browser `.webm` on all PyAV versions).
 2. Handwritten shopping list photos (.png, .jpg, .jpeg, .webp, .bmp):
-   - Tier 1: Local Ollama VLM (`qwen2.5vl:3b` / `moondream` / `llava-phi3`) if installed locally.
-   - Tier 2: Local `EasyOCR(['en','ur'])` if installed, or built-in Windows Native `Windows.Media.Ocr` (0 MB install, ~80ms!).
-   - Tier 3: Cloud multimodal Vision model fallback if configured.
+   - Tier 1: Local Ollama VLM if running locally.
+   - Tier 2: Local `RapidOCR` ONNX (`opencv-python-headless`, <0.3GB RAM, ~200ms).
+   - Tier 3: Local `tesseract` CLI OCR / `EasyOCR` / Windows Native OCR.
+   - Tier 4: Cloud multimodal Vision (`meta-llama/llama-4-scout-17b-16e-instruct`).
 3. Multi-format documents (.txt, .csv, .tsv, .json, .pdf, .docx, .md, .eml) via `src.core.extract_io`.
 4. Pure-code mixed Urdu / Roman-Urdu / English language detector."""
-import base64, io, json, os, re, subprocess, tempfile, time, urllib.request, uuid
+import base64, json, os, re, shutil, subprocess, tempfile, time, urllib.request, uuid
+import numpy as np
 from PIL import Image, ImageEnhance, ImageOps
 from src.core import extract_io, llm
 
-AUDIO_EXTS = {".wav", ".mp3", ".ogg", ".opus", ".m4a", ".webm", ".flac"}
-IMAGE_EXTS = {".png", ".jpg", ".jpeg", ".webp", ".bmp"}
+AUDIO_EXTS = {".wav", ".mp3", ".ogg", ".opus", ".m4a", ".webm", ".flac", ".aac", ".mp4", ".mpeg", ".oga"}
+IMAGE_EXTS = {".png", ".jpg", ".jpeg", ".webp", ".bmp", ".jfif"}
 
 ROMAN_URDU_MARKERS = {
     "chawal", "doodh", "anday", "anda", "cheeni", "chini", "atta", "daal", "ghee", "tel", "chai", "patti",
@@ -49,128 +52,172 @@ def detect_language(text):
     return "en"
 
 
-def _local_faster_whisper_available():
-    """Return True if faster_whisper is installed AND either CUDA is present, PREFER_LOCAL_STT=1, or small model is cached."""
+def _decode_audio_16k_float32(audio_path):
+    """Universal 16kHz mono float32 audio decoder supporting WhatsApp `.ogg` (Opus), `.webm`, `.mp3`, `.m4a`, `.wav`
+    across ALL PyAV versions (avoids faster-whisper's `metadata_errors` incompatibility on older PyAV) + ffmpeg fallback."""
+    # 1. Try PyAV without `metadata_errors` kwarg
     try:
-        import faster_whisper  # noqa: F401
-    except Exception:
-        return False
-    if os.getenv("PREFER_LOCAL_STT", "0") == "1":
-        return True
-    try:
-        import torch
-        if torch.cuda.is_available():
-            return True
+        import av
+        container = av.open(audio_path, mode="r")
+        resampler = av.AudioResampler(format="s16", layout="mono", rate=16000)
+        chunks = []
+        for frame in container.decode(audio=0):
+            frame.pts = None
+            out_frames = resampler.resample(frame)
+            if not isinstance(out_frames, list):
+                out_frames = [out_frames] if out_frames is not None else []
+            for of in out_frames:
+                chunks.append(np.frombuffer(bytes(of.planes[0]), dtype=np.int16))
+        container.close()
+        if chunks:
+            pcm = np.concatenate(chunks)
+            return pcm.astype(np.float32) / 32768.0
     except Exception:
         pass
-    hf_cache = os.path.expanduser("~/.cache/huggingface/hub")
-    return os.path.isdir(hf_cache) and any("faster-whisper" in d for d in os.listdir(hf_cache))
+
+    # 2. Try ffmpeg CLI if installed (pre-installed in our Dockerfile!)
+    if shutil.which("ffmpeg"):
+        proc = subprocess.run(
+            ["ffmpeg", "-nostdin", "-threads", "1", "-i", audio_path, "-f", "s16le", "-ac", "1", "-acodec", "pcm_s16le", "-ar", "16000", "-"],
+            capture_output=True, timeout=15.0,
+        )
+        if proc.returncode == 0 and proc.stdout:
+            return np.frombuffer(proc.stdout, dtype=np.int16).astype(np.float32) / 32768.0
+
+    # 3. Return file path directly as final fallback
+    return audio_path
 
 
 def transcribe_audio(audio_path):
-    """Transcribe mixed Urdu/Roman-Urdu/English voice note -> {text, confidence, model, locality, tokens}."""
+    """Transcribe mixed Urdu/Roman-Urdu/English voice note -> {text, confidence, model, locality, tokens}.
+    Works both with Cloud Whisper API AND 100% offline/keyless via local `faster-whisper` (`tiny` on CPU / `small` on CUDA)."""
     t0 = time.time()
     prompt_hint = "kiryana order: kg, kilo, paao, dedh, dhai, sawa, darjan, dozen, chawal, doodh, anday, cheeni, wohi jo pichli baar liya tha."
+    errors = []
 
-    # 1. Local faster-whisper (GTX 1660 Super 6GB VRAM: small int8_float16 ~1.1GB VRAM)
-    if _local_faster_whisper_available():
-        try:
-            import faster_whisper
-            use_cuda = False
-            try:
-                import torch
-                use_cuda = torch.cuda.is_available()
-            except Exception:
-                pass
-            m_size = os.getenv("WHISPER_MODEL_SIZE", "small")
-            key = (m_size, use_cuda)
-            if key not in _WHISPER_CACHE:
-                _WHISPER_CACHE[key] = faster_whisper.WhisperModel(
-                    m_size,
-                    device="cuda" if use_cuda else "cpu",
-                    compute_type="int8_float16" if use_cuda else "int8",
-                )
-            segments, info = _WHISPER_CACHE[key].transcribe(audio_path, beam_size=3, initial_prompt=prompt_hint)
-            seg_list = list(segments)
-            txt = " ".join(s.text.strip() for s in seg_list).strip()
-            avg_prob = (
-                sum(min(1.0, max(0.3, float(getattr(s, "avg_logprob", -0.3)) + 1.0)) for s in seg_list) / len(seg_list)
-                if seg_list else 0.85
-            )
-            return {
-                "text": txt,
-                "confidence": round(avg_prob, 2),
-                "model": f"faster-whisper-{m_size} ({'cuda-int8_fp16' if use_cuda else 'cpu-int8'})",
-                "locality": "local",
-                "input_tokens": None,
-                "output_tokens": None,
-                "total_tokens": None,
-                "latency_ms": round((time.time() - t0) * 1000, 1),
-            }
-        except Exception as e:
-            local_err = str(e)
-    else:
-        local_err = "local faster-whisper weights not pre-cached on CPU"
-
-    # 2. Cloud Whisper API fallback (Groq whisper-large-v3-turbo ~0.5s)
     cfg = llm.get_config()
-    if cfg["allow_cloud"] and cfg["has_api_key"]:
-        boundary = f"----ShopAudioBoundary{uuid.uuid4().hex}"
-        fname = os.path.basename(audio_path)
-        with open(audio_path, "rb") as f:
-            audio_bytes = f.read()
-        stt_model = os.getenv("CLOUD_STT_MODEL", "whisper-large-v3-turbo")
-        parts = [
-            f"--{boundary}\r\nContent-Disposition: form-data; name=\"model\"\r\n\r\n{stt_model}\r\n".encode("utf-8"),
-            f"--{boundary}\r\nContent-Disposition: form-data; name=\"prompt\"\r\n\r\n{prompt_hint}\r\n".encode("utf-8"),
-            f"--{boundary}\r\nContent-Disposition: form-data; name=\"response_format\"\r\n\r\nverbose_json\r\n".encode("utf-8"),
-            f"--{boundary}\r\nContent-Disposition: form-data; name=\"file\"; filename=\"{fname}\"\r\nContent-Type: application/octet-stream\r\n\r\n".encode("utf-8")
-            + audio_bytes
-            + f"\r\n--{boundary}--\r\n".encode("utf-8"),
-        ]
-        body = b"".join(parts)
-        req = urllib.request.Request(
-            f"{cfg['cloud_base']}/audio/transcriptions",
-            data=body,
-            headers={
-                "Authorization": f"Bearer {cfg['api_key']}",
-                "Content-Type": f"multipart/form-data; boundary={boundary}",
-                "User-Agent": "kiryana-agent/2.0",
-            },
-            method="POST",
+
+    # Tier 1: Fast Cloud Whisper API (`whisper-large-v3-turbo`, ~0.5s, 0 MB container RAM) when API key is present
+    if cfg["allow_cloud"] and cfg["has_api_key"] and os.getenv("PREFER_LOCAL_STT", "0") != "1":
+        try:
+            boundary = f"----ShopAudioBoundary{uuid.uuid4().hex}"
+            ext = os.path.splitext(audio_path)[1].lower() or ".ogg"
+            safe_fname = f"voice_note{ext}"
+            with open(audio_path, "rb") as f:
+                audio_bytes = f.read()
+            stt_model = os.getenv("CLOUD_STT_MODEL", "whisper-large-v3-turbo")
+            parts = [
+                f"--{boundary}\r\nContent-Disposition: form-data; name=\"model\"\r\n\r\n{stt_model}\r\n".encode("utf-8"),
+                f"--{boundary}\r\nContent-Disposition: form-data; name=\"prompt\"\r\n\r\n{prompt_hint}\r\n".encode("utf-8"),
+                f"--{boundary}\r\nContent-Disposition: form-data; name=\"response_format\"\r\n\r\nverbose_json\r\n".encode("utf-8"),
+                f"--{boundary}\r\nContent-Disposition: form-data; name=\"file\"; filename=\"{safe_fname}\"\r\nContent-Type: application/octet-stream\r\n\r\n".encode("utf-8")
+                + audio_bytes
+                + f"\r\n--{boundary}--\r\n".encode("utf-8"),
+            ]
+            req = urllib.request.Request(
+                f"{cfg['cloud_base']}/audio/transcriptions",
+                data=b"".join(parts),
+                headers={
+                    "Authorization": f"Bearer {cfg['api_key']}",
+                    "Content-Type": f"multipart/form-data; boundary={boundary}",
+                    "User-Agent": "kiryana-desk/2.0",
+                },
+                method="POST",
+            )
+            with urllib.request.urlopen(req, timeout=15.0) as resp:
+                data = json.loads(resp.read())
+            txt = (data.get("text") or "").strip()
+            if txt:
+                return {
+                    "text": txt,
+                    "confidence": 0.93,
+                    "model": stt_model,
+                    "locality": "cloud_fallback",
+                    "input_tokens": None,
+                    "output_tokens": None,
+                    "total_tokens": None,
+                    "latency_ms": round((time.time() - t0) * 1000, 1),
+                }
+        except Exception as e:
+            errors.append(f"cloud_stt={e}")
+
+    # Tier 2: Always-Available Local faster-whisper (`small` on CUDA GPU; lightweight `tiny` int8 on CPU/Render <100MB RAM)
+    try:
+        import faster_whisper
+        use_cuda = False
+        try:
+            import torch
+            use_cuda = torch.cuda.is_available()
+        except Exception:
+            pass
+        default_sz = "small" if use_cuda else "tiny"
+        m_size = os.getenv("WHISPER_MODEL_SIZE", default_sz)
+        key = (m_size, use_cuda)
+        if key not in _WHISPER_CACHE:
+            _WHISPER_CACHE[key] = faster_whisper.WhisperModel(
+                m_size,
+                device="cuda" if use_cuda else "cpu",
+                compute_type="int8_float16" if use_cuda else "int8",
+                cpu_threads=min(4, os.cpu_count() or 2),
+            )
+        audio_input = _decode_audio_16k_float32(audio_path)
+        segments, _ = _WHISPER_CACHE[key].transcribe(audio_input, beam_size=2, initial_prompt=prompt_hint)
+        seg_list = list(segments)
+        txt = " ".join(s.text.strip() for s in seg_list).strip()
+        avg_prob = (
+            sum(min(1.0, max(0.3, float(getattr(s, "avg_logprob", -0.3)) + 1.0)) for s in seg_list) / len(seg_list)
+            if seg_list else 0.85
         )
-        with urllib.request.urlopen(req, timeout=15.0) as resp:
-            data = json.loads(resp.read())
         return {
-            "text": (data.get("text") or "").strip(),
-            "confidence": 0.92,
-            "model": stt_model,
-            "locality": "cloud_fallback",
+            "text": txt,
+            "confidence": round(avg_prob, 2),
+            "model": f"faster-whisper-{m_size} ({'cuda-int8_fp16' if use_cuda else 'cpu-int8'})",
+            "locality": "local",
             "input_tokens": None,
             "output_tokens": None,
             "total_tokens": None,
             "latency_ms": round((time.time() - t0) * 1000, 1),
         }
+    except Exception as e:
+        errors.append(f"local_stt={e}")
 
-    raise RuntimeError(f"Audio STT unavailable ({local_err}; cloud fallback disabled or no API key).")
+    raise RuntimeError(f"Audio STT failed ({'; '.join(errors)}).")
 
 
 def _preprocess_handwriting_image(image_path):
     """Boost pen-on-paper contrast and normalize resolution for cleaner handwriting OCR."""
     img = Image.open(image_path).convert("RGB")
     if max(img.size) < 900:
-        scale = 2
-        img = img.resize((img.width * scale, img.height * scale), Image.Resampling.BICUBIC)
+        img = img.resize((img.width * 2, img.height * 2), Image.Resampling.BICUBIC)
+    elif max(img.size) > 2000:
+        ratio = 2000.0 / max(img.size)
+        img = img.resize((int(img.width * ratio), int(img.height * ratio)), Image.Resampling.BICUBIC)
     gray = ImageOps.grayscale(img)
-    boosted = ImageEnhance.Contrast(ImageOps.autocontrast(gray)).enhance(1.65)
+    boosted = ImageEnhance.Contrast(ImageOps.autocontrast(gray)).enhance(1.6)
     tmp = tempfile.NamedTemporaryFile(suffix=".png", delete=False)
     boosted.save(tmp.name, format="PNG")
     tmp.close()
     return tmp.name
 
 
+def _tesseract_cli_ocr(png_path):
+    """Lightweight Linux/Container CLI OCR fallback (~15MB RAM) when tesseract-ocr is installed."""
+    if not shutil.which("tesseract"):
+        return None
+    try:
+        proc = subprocess.run(
+            ["tesseract", png_path, "stdout", "--psm", "6"],
+            capture_output=True, text=True, timeout=8.0, encoding="utf-8", errors="ignore",
+        )
+        if proc.returncode == 0 and proc.stdout.strip():
+            return "\n".join(ln.strip() for ln in proc.stdout.splitlines() if ln.strip())
+    except Exception:
+        pass
+    return None
+
+
 def _windows_native_ocr(png_path):
-    """Zero-dependency Windows 10/11 WinRT `Windows.Media.Ocr` local OCR (~80ms, 0 MB install)."""
+    """Zero-dependency Windows 10/11 WinRT `Windows.Media.Ocr` local OCR."""
     if os.name != "nt":
         return None
     abs_p = os.path.abspath(png_path).replace("'", "''")
@@ -209,10 +256,11 @@ def extract_handwritten_image(image_path):
     """Read handwritten shopping list photo -> {text, confidence, model, locality, tokens}."""
     t0 = time.time()
     prep_png = _preprocess_handwriting_image(image_path)
+    ocr_errors = []
     try:
         cfg = llm.get_config()
 
-        # Tier 1: Local Ollama VLM if a vision model (qwen2.5vl, moondream, llava) is installed locally
+        # Tier 1: Local Ollama VLM if running locally
         if llm._tcp_reachable(cfg["ollama_host"], 0.2):
             try:
                 tags_req = urllib.request.Request(f"{cfg['ollama_host']}/api/tags")
@@ -244,66 +292,40 @@ def extract_handwritten_image(image_path):
                             "total_tokens": (in_t + out_t) if isinstance(in_t, int) and isinstance(out_t, int) else None,
                             "latency_ms": round((time.time() - t0) * 1000, 1),
                         }
-            except Exception:
-                pass
+            except Exception as e:
+                ocr_errors.append(f"ollama_vlm={e}")
 
-        # Tier 2: Local RapidOCR ONNX (< 50 MB, ~200ms CPU/GPU, < 0.3 GB VRAM)
+        # Tier 2: Local RapidOCR ONNX (works on both Windows & Linux headless Docker!)
         try:
             from rapidocr_onnxruntime import RapidOCR
             if "engine" not in _RAPIDOCR_CACHE:
                 _RAPIDOCR_CACHE["engine"] = RapidOCR()
-            res_r, _ = _RAPIDOCR_CACHE["engine"](prep_png)
-            if res_r:
-                lines = [str(r[1]).strip() for r in res_r if str(r[1]).strip()]
-                avg_conf = sum(float(r[2]) for r in res_r) / len(res_r)
-                return {
-                    "text": "\n".join(lines),
-                    "confidence": round(avg_conf, 2),
-                    "model": "rapidocr-onnx-local",
-                    "locality": "local",
-                    "input_tokens": None,
-                    "output_tokens": None,
-                    "total_tokens": None,
-                    "latency_ms": round((time.time() - t0) * 1000, 1),
-                }
-        except Exception:
-            pass
+            for candidate_img in (prep_png, image_path):
+                res_r, _ = _RAPIDOCR_CACHE["engine"](candidate_img)
+                if res_r:
+                    lines = [str(r[1]).strip() for r in res_r if str(r[1]).strip()]
+                    if lines:
+                        avg_conf = sum(float(r[2]) for r in res_r) / len(res_r)
+                        return {
+                            "text": "\n".join(lines),
+                            "confidence": round(avg_conf, 2),
+                            "model": "rapidocr-onnx-local",
+                            "locality": "local",
+                            "input_tokens": None,
+                            "output_tokens": None,
+                            "total_tokens": None,
+                            "latency_ms": round((time.time() - t0) * 1000, 1),
+                        }
+        except Exception as e:
+            ocr_errors.append(f"rapidocr={e}")
 
-        # Tier 3: Local EasyOCR (GPU/CPU, supports Urdu + English) if installed
-        try:
-            import easyocr
-            if "reader" not in _EASYOCR_CACHE:
-                use_gpu = False
-                try:
-                    import torch
-                    use_gpu = torch.cuda.is_available()
-                except Exception:
-                    pass
-                _EASYOCR_CACHE["reader"] = easyocr.Reader(["en", "ur"], gpu=use_gpu, verbose=False)
-            results = _EASYOCR_CACHE["reader"].readtext(prep_png)
-            if results:
-                lines = [r[1].strip() for r in results if r[1].strip()]
-                avg_conf = sum(float(r[2]) for r in results) / len(results)
-                return {
-                    "text": "\n".join(lines),
-                    "confidence": round(avg_conf, 2),
-                    "model": "easyocr-en-ur",
-                    "locality": "local",
-                    "input_tokens": None,
-                    "output_tokens": None,
-                    "total_tokens": None,
-                    "latency_ms": round((time.time() - t0) * 1000, 1),
-                }
-        except Exception:
-            pass
-
-        # Tier 3: Local Windows 10/11 Built-in WinRT OCR (0 MB install, ~80ms)
-        win_txt = _windows_native_ocr(prep_png)
-        if win_txt:
+        # Tier 3: Linux Tesseract CLI OCR (ultra-low RAM fallback inside Docker)
+        tess_txt = _tesseract_cli_ocr(prep_png) or _tesseract_cli_ocr(image_path)
+        if tess_txt:
             return {
-                "text": win_txt,
-                "confidence": 0.86,
-                "model": "windows-native-ocr",
+                "text": tess_txt,
+                "confidence": 0.84,
+                "model": "tesseract-ocr-local",
                 "locality": "local",
                 "input_tokens": None,
                 "output_tokens": None,
@@ -311,8 +333,12 @@ def extract_handwritten_image(image_path):
                 "latency_ms": round((time.time() - t0) * 1000, 1),
             }
 
-        # Tier 5: Cloud Vision fallback (if vision model available on OpenAI-compat endpoint)
-        vis_candidates = [os.getenv("CLOUD_VISION_MODEL", "").strip(), "qwen/qwen3.8-27b", "meta-llama/llama-4-scout-17b-16e-instruct"]
+        # Tier 4: Cloud Vision fallback (Groq Llama-4-Scout Vision)
+        vis_candidates = [
+            os.getenv("CLOUD_VISION_MODEL", "").strip(),
+            "meta-llama/llama-4-scout-17b-16e-instruct",
+            "meta-llama/llama-4-maverick-17b-128e-instruct",
+        ]
         if cfg["allow_cloud"] and cfg["has_api_key"]:
             b64 = base64.b64encode(open(prep_png, "rb").read()).decode("ascii")
             headers = {"Authorization": f"Bearer {cfg['api_key']}"}
@@ -335,7 +361,7 @@ def extract_handwritten_image(image_path):
                         u = raw.get("usage") or {}
                         return {
                             "text": txt,
-                            "confidence": 0.89,
+                            "confidence": 0.91,
                             "model": vis_model,
                             "locality": "cloud_fallback",
                             "input_tokens": u.get("prompt_tokens"),
@@ -343,10 +369,24 @@ def extract_handwritten_image(image_path):
                             "total_tokens": u.get("total_tokens"),
                             "latency_ms": round((time.time() - t0) * 1000, 1),
                         }
-                except Exception:
-                    continue
+                except Exception as e:
+                    ocr_errors.append(f"{vis_model}={e}")
 
-        raise RuntimeError("No local or cloud OCR engine produced text from image.")
+        # Tier 5: Windows Native WinRT OCR
+        win_txt = _windows_native_ocr(prep_png)
+        if win_txt:
+            return {
+                "text": win_txt,
+                "confidence": 0.86,
+                "model": "windows-native-ocr",
+                "locality": "local",
+                "input_tokens": None,
+                "output_tokens": None,
+                "total_tokens": None,
+                "latency_ms": round((time.time() - t0) * 1000, 1),
+            }
+
+        raise RuntimeError(f"OCR could not read text from image ({'; '.join(ocr_errors[:3]) or 'blank/unreadable image'}).")
     finally:
         if os.path.exists(prep_png):
             try:

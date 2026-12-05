@@ -157,7 +157,10 @@ async function checkWhatsAppLive() {
   }
 }
 
-$('#active-phone').addEventListener('input', checkWhatsAppLive);
+$('#active-phone').addEventListener('input', () => {
+  if ($('#wa-send-phone')) $('#wa-send-phone').value = $('#active-phone').value;
+  checkWhatsAppLive();
+});
 $('#active-role').addEventListener('change', checkWhatsAppLive);
 
 // Populate Stakeholder Quick Selector
@@ -1147,6 +1150,12 @@ function renderWhatsAppOutbox(st) {
 }
 
 async function sendRealWhatsAppNow(phone, message, orderId = '', role = 'customer', forceOpenDirect = null) {
+  const openDirect = forceOpenDirect !== null ? forceOpenDirect : Boolean($('#wa-open-direct')?.checked);
+  const gwMode = APP.state?.whatsapp_gateway?.active_mode || 'supabase_realtime_plus_wa_direct';
+  const hasCloudCarrier = ['meta_cloud_api', 'twilio_whatsapp', 'custom_gateway'].includes(gwMode);
+  // Open popup synchronously inside user click gesture so Chrome/Edge never blocks it!
+  const waPopup = (openDirect && !hasCloudCarrier) ? window.open('about:blank', '_blank') : null;
+
   const resp = await apiPost('/api/shop/whatsapp/send', {
     phone,
     message,
@@ -1157,18 +1166,22 @@ async function sendRealWhatsAppNow(phone, message, orderId = '', role = 'custome
   if (resp.state) renderAll(resp.state);
 
   if (!d.ok) {
+    if (waPopup) waPopup.close();
     say(`⛔ <b>Outbound WhatsApp Blocked [${esc(d.error_code)}]:</b> ${esc(d.reason)}`, 'err');
     alert(`WhatsApp Gate Blocked: ${d.reason}`);
     return;
   }
 
-  const openDirect = forceOpenDirect !== null ? forceOpenDirect : Boolean($('#wa-open-direct')?.checked);
-  const rtTag = d.supabase_realtime_ok ? `Supabase Realtime HTTP ${d.supabase_realtime_code} ✓` : 'Local Outbox ✓';
-  const carrierTag = d.carrier_delivered ? 'Delivered via Cloud Carrier API ✓' : 'Opening Real WhatsApp Chat ✓';
+  const rtTag = d.supabase_realtime_ok ? `Supabase Realtime HTTP ${d.supabase_realtime_code} ✓` : 'Outbox Logged ✓';
+  const carrierTag = d.carrier_delivered ? 'Delivered Directly via Cloud Carrier API ✓' : 'Launching Real WhatsApp Chat ✓';
   say(`📲 <b>Real-Time WhatsApp Dispatched → ${esc(d.outbox_entry?.phone || phone)}</b><br><small>${esc(rtTag)} · ${esc(carrierTag)}</small>`);
 
-  if (openDirect && !d.carrier_delivered && d.wa_web_url) {
-    window.open(d.wa_web_url, '_blank', 'noopener');
+  if (d.carrier_delivered) {
+    if (waPopup) waPopup.close();
+  } else if (waPopup && d.wa_web_url) {
+    waPopup.location.href = d.wa_web_url;
+  } else if (openDirect && d.wa_web_url) {
+    window.location.href = d.wa_desktop_url || d.wa_web_url;
   }
 }
 
@@ -1213,9 +1226,10 @@ if ($('#btn-save-wa-cfg')) {
       twilio_account_sid: $('#cfg-tw-sid').value.trim(),
       twilio_auth_token: $('#cfg-tw-tok').value.trim(),
       whatsapp_send_url: $('#cfg-webhook-url').value.trim(),
+      groq_api_key: $('#cfg-groq-key') ? $('#cfg-groq-key').value.trim() : '',
       use_supabase_edge_fn: $('#cfg-sb-edge').checked
     });
-    $('#wa-cfg-status-txt').textContent = `✓ Active mode: ${res.whatsapp_gateway?.active_mode}`;
+    $('#wa-cfg-status-txt').textContent = `✓ Saved! Active mode: ${res.whatsapp_gateway?.active_mode}`;
     syncStateNow();
   };
 }

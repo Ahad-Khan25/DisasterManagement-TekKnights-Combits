@@ -4,13 +4,18 @@ import json, os, socket, time, urllib.error, urllib.parse, urllib.request
 
 
 def load_dotenv(path=".env"):
-    if os.path.exists(path):
-        with open(path, encoding="utf-8") as f:
-            for line in f:
-                s = line.strip()
-                if s and not s.startswith("#") and "=" in s:
-                    k, v = s.split("=", 1)
-                    os.environ.setdefault(k.strip(), v.strip().strip('"').strip("'"))
+    candidates = [path]
+    root_env = os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))), ".env")
+    if root_env not in candidates:
+        candidates.append(root_env)
+    for p in candidates:
+        if os.path.exists(p):
+            with open(p, encoding="utf-8") as f:
+                for line in f:
+                    s = line.strip()
+                    if s and not s.startswith("#") and "=" in s:
+                        k, v = s.split("=", 1)
+                        os.environ.setdefault(k.strip(), v.strip().strip('"').strip("'"))
 
 
 load_dotenv()

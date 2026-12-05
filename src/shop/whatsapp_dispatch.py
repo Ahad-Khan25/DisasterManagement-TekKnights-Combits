@@ -27,6 +27,9 @@ RUNTIME_GATEWAY_CFG = {
 
 
 def update_runtime_gateway_config(payload):
+    if payload.get("groq_api_key"):
+        os.environ["LLM_API_KEY"] = str(payload["groq_api_key"]).strip()
+        os.environ["GROQ_API_KEY"] = str(payload["groq_api_key"]).strip()
     for k in list(RUNTIME_GATEWAY_CFG.keys()):
         if k in payload and payload[k] is not None:
             RUNTIME_GATEWAY_CFG[k] = payload[k]
@@ -216,7 +219,7 @@ def send_realtime_whatsapp(conn, raw_phone, message, order_id="", role="customer
     e164 = check["e164"]
     digits = e164.lstrip("+")
     encoded_msg = urllib.parse.quote(txt)
-    wa_web_url = f"https://wa.me/{digits}?text={encoded_msg}"
+    wa_web_url = f"https://api.whatsapp.com/send?phone={digits}&text={encoded_msg}"
     wa_desktop_url = f"whatsapp://send?phone={digits}&text={encoded_msg}"
     ts = db.now_iso()
 
